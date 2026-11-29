@@ -108,6 +108,35 @@ test('named board invitations, scoped data, delegated roles, and live revocation
 
   const privateTask = await (await owner('tasks','POST',{list_id:privateBoard.id,title:'Private task'})).json();
   const task = await (await editor('tasks','POST',{list_id:shared.id,title:'Shared task'})).json();
+  await t.test('members react independently without changing the item edit version',async()=>{
+    const path='tasks/'+task.id+'/reaction';
+    const before=await (await owner('data')).json();
+    const react=(actor,emoji)=>actor(path,'PATCH',{emoji,username:'someone-else'});
+    assert.deepEqual((await Promise.all([react(viewer,'❤️'),react(editor,'❤️')])).map(r=>r.status),[200,200]);
+    assert.equal((await react(viewer,'❤️')).status,200);
+    const hearts=[{username:'editor',emoji:'❤️'},{username:'viewer',emoji:'❤️'}];
+    const packet=await (await owner('live/check?'+new URLSearchParams({since:before.live_cursor,scope:before.live_scope}))).json();
+    assert.deepEqual(packet.tasks.rows[0].reactions,hearts);
+    assert.equal(packet.tasks.rows[0].version,task.version);
+    const backup=await (await owner('export')).json();
+    const restored=openStore(':memory:');
+    try{
+      restored.importData(backup);
+      assert.deepEqual(restored.snapshot().tasks.find(row=>row.title===task.title).reactions,hearts);
+    }finally{restored.db.close();}
+    assert.equal((await react(pending,'👍')).status,404);
+    assert.equal((await viewer('tasks/'+privateTask.id+'/reaction','PATCH',{emoji:'❤️'})).status,404);
+    assert.equal((await react(viewer,'invalid')).status,400);
+    assert.equal((await react(viewer,'👍')).status,200);
+    assert.equal((await react(editor,null)).status,200);
+    assert.deepEqual(app.store.findTask(task.id).reactions,[{username:'viewer',emoji:'👍'}]);
+    const archived=app.store.insert({list_id:shared.id,title:'Archived fixture'});
+    const archivedItem=app.store.update(archived.id,{version:archived.version,archived:true});
+    assert.equal((await viewer('tasks/'+archived.id+'/reaction','PATCH',{emoji:'❤️'})).status,400);
+    app.store.update(archived.id,{version:archivedItem.version,archived:false,deleted:true});
+    assert.equal((await owner('tasks/'+archived.id+'/reaction','PATCH',{emoji:'❤️'})).status,400);
+    app.store.run('DELETE FROM tasks WHERE id=?',archived.id);
+  });
   async function attach(actor,task,text) {
     const res = await actor('uploads','POST',{list_id:task.list_id,name:'file.txt',bytes:Buffer.from(text).toString('base64')});
     assert.equal(res.status,201);
@@ -137,6 +166,7 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   assert.equal((await editor('tasks/'+task.id+'/updates','POST',{text_body:'Edit'})).status,403);
   const removal=await owner(members+'/'+viewerId,'PATCH',{remove:true});
   assert.equal(removal.status,200);
+  assert.equal((await viewer('tasks/'+task.id+'/reaction','PATCH',{emoji:null})).status,404);
   assert.deepEqual(await roster(owner,shared.id),['editor','friend','owner']);
   assert.deepEqual(new Set((await removal.json()).removed_ids),new Set([viewerId,pendingId]));
   assert.equal(await saved(viewer),null);

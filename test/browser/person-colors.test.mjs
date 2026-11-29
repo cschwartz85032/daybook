@@ -98,4 +98,31 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   assert.equal(await color(viewer.locator('.appbar-right .avatar')),memberColor);
   assert.equal(await color(badge(viewer.locator('#task-content'),owner)),ownerColor);
   assert.equal(await viewer.locator('.item-row .person-cell:disabled').first().evaluate(el=>getComputedStyle(el).opacity),'1');
+  await t.test('two members can give one item separate hearts with their own avatar colors',async()=>{
+    await page.goto(site+'?board='+board.id,{waitUntil:'domcontentloaded'});
+    const cell=p=>p.locator('.item-row[data-id="'+item.id+'"] .reaction-cell');
+    const react=async(p,name)=>{
+      await cell(p).click();
+      await p.locator('#popover').getByRole('button',{name,exact:true}).click();
+    };
+    const heart=(p,username)=>cell(p).locator('[title="'+username+' · Heart"]');
+    await Promise.all([react(page,'Heart'),react(viewer,'Heart')]);
+    for(const p of [page,viewer]){
+      await heart(p,owner).waitFor();await heart(p,member).waitFor();
+      const dot=chip=>chip.evaluate(el=>getComputedStyle(el,'::after').backgroundColor);
+      assert.equal(await dot(heart(p,owner)),ownerColor);
+      assert.equal(await dot(heart(p,member)),memberColor);
+    }
+    await cell(page).click();
+    await react(viewer,'Celebrate');
+    await page.locator('.reaction-author [title="'+member+' · Celebrate"]').waitFor();
+    assert.equal(await page.locator('#popover .reaction-choice[aria-pressed=true]').getAttribute('aria-label'),'Heart');
+    await page.locator('.board-description').click();
+    assert.ok(await page.locator('#popover').isHidden());
+    await react(page,'Remove my reaction');
+    await heart(viewer,owner).waitFor({state:'detached'});
+    await viewer.reload({waitUntil:'domcontentloaded'});
+    await cell(viewer).locator('[title="'+member+' · Celebrate"]').waitFor();
+    assert.equal(await cell(viewer).locator('.reaction-badge').count(),1);
+  });
 });

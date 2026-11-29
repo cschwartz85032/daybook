@@ -94,6 +94,7 @@ function installSnapshot(next,livePaint,renderPage){
   }
   syncLiveDialogs();
   syncAssigneePickers(previous.lists);
+  syncReactionMenu();
   if(renderPage && app.querySelector('.main')){
     if(livePaint && (!restricted.size || (oldBoard && !restricted.has(oldBoard.id))))paintLiveBoard();else render();
   }
@@ -117,7 +118,7 @@ function applyLivePatch(packet){
   if(packet.updates){
     data.updates.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id));rebuildUpdateIndex();
   }
-  syncLiveDialogs();paintLiveBoard(false);
+  syncLiveDialogs();paintLiveBoard(false);syncReactionMenu();
 }
 let composing=false;
 document.addEventListener('compositionstart',()=>{composing=true;});

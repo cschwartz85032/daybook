@@ -20,7 +20,7 @@ Object.assign(icons, {
 Object.assign(statusNames, { todo:'Not started', doing:'Working on it', waiting:'Waiting', done:'Done' });
 const statusColors = {todo:'#c4c4c4',doing:'#fdab3d',waiting:'#e2445c',done:'#00c875'};
 const groupColors = ['#579bfc','#a25ddc','#00c875','#fdab3d','#e2445c','#00c2e0'];
-const columns = {person:'Person',status:'Status',date:'Date',priority:'Priority',board:'Board',quantity:'Quantity',repeat:'Repeat'};
+const columns = {person:'Person',status:'Status',date:'Date',priority:'Priority',reactions:'Reactions',board:'Board',quantity:'Quantity',repeat:'Repeat'};
 function boardStatusSettings(listId){let saved={};try{saved=JSON.parse(listById(listId)?.status_settings||'{}');}catch{}return {...Object.fromEntries(Object.entries(statusNames).map(([id,label])=>[id,{label,color:statusColors[id]}])),...saved};}
 const statusLabelsFor=listId=>Object.fromEntries(Object.entries(boardStatusSettings(listId)).map(([id,value])=>[id,value.label]));
 function visibleStatusLabels(){if(listById(view))return statusLabelsFor(view);const labels={...statusNames};for(const board of data.lists)for(const [id,label] of Object.entries(statusLabelsFor(board.id)))if(id.startsWith('custom_'))labels[id]=label;return labels;}
@@ -192,7 +192,7 @@ function revealAddedItem(task){
 function shownColumns(listId){return [...Object.keys(columns),...customColumnsFor(listId).map(column=>column.id)].filter(k=>!hiddenColumns.has(k));}
 function statusBar(tasks){return `<div class="status-summary" aria-label="${tasks.filter(t=>t.status==='done').length} of ${tasks.length} items done">${[...new Set(tasks.map(t=>t.status))].map(id=>{const matching=tasks.filter(t=>t.status===id),n=matching.length;return `<span style="width:${n/tasks.length*100}%;background:${statusColorFor(matching[0].list_id,id)}" title="${esc(statusLabelFor(matching[0].list_id,id))}: ${n}"></span>`;}).join('')}</div>`;}
 function groupTable(g,index) {
-  const collapsed=collapsedGroups.has(view+'|'+g.key)&&!(search||statusFilter||priorityFilter||personFilter), cols=shownColumns(g.defaults.list_id), fixedWidth=cols.reduce((n,k)=>n+({person:90,status:142,date:140,priority:130,board:140,quantity:100,repeat:145})[k]||140,74);
+  const collapsed=collapsedGroups.has(view+'|'+g.key)&&!(search||statusFilter||priorityFilter||personFilter), cols=shownColumns(g.defaults.list_id), fixedWidth=cols.reduce((n,k)=>n+(({person:90,status:142,date:140,priority:130,reactions:150,board:140,quantity:100,repeat:145})[k]??140),74);
   const limit=groupLimits.get(view+'|'+g.key)||100;
   const boardGroup=groupBy==='group' && listById(view) && !isArchive();
   const record=boardGroup?(data.groups||[]).find(x=>x.list_id===view&&x.name===g.key):null;
@@ -213,10 +213,47 @@ function customColumnCell(t,key,disabled){
   if(column.type==='date')return `<input class="cell-input custom-column-input" type="date" data-custom-column="${key}" value="${esc(value)}" aria-label="${label} for ${esc(t.title)}" ${disabled}>`;
   return `<input class="cell-input custom-column-input" type="text" ${column.type==='number'?'inputmode="decimal"':''} data-custom-column="${key}" value="${esc(value)}" placeholder="—" maxlength="500" aria-label="${label} for ${esc(t.title)}" ${disabled}>`;
 }
+function reactionBadge({username,emoji}){
+  const label=username+' · '+data.reaction_choices[emoji];
+  return `<span class="reaction-badge" title="${esc(label)}" style="--person-color:${personColor(personIdentity(username))}"><span aria-hidden="true">${esc(emoji)}</span></span>`;
+}
+function reactionsOpen(task){
+  return !task.deleted_at && !task.archived_at && !listById(task.list_id)?.deleted_at;
+}
+function reactionCell(task){
+  const reactions=task.reactions||[],canReact=reactionsOpen(task);
+  if(!canReact && !reactions.length)return '';
+  const description=reactions.map(r=>r.username+' · '+data.reaction_choices[r.emoji]).join(', ');
+  return `<button type="button" class="reaction-cell" data-action="item-reactions" aria-haspopup="dialog" aria-label="Reactions for ${esc(task.title)}" aria-description="${esc(description)}">${reactions.map(reactionBadge).join('')}${canReact?'<span class="reaction-add" title="Choose a reaction">'+icon('react')+'</span>':''}</button>`;
+}
+function reactionMenu(task){
+  const reactions=task.reactions||[],mine=reactions.find(r=>r.username===auth.username);
+  const choices=Object.entries(data.reaction_choices).map(([emoji,name])=>
+    `<button type="button" class="reaction-choice" data-action="set-reaction" data-emoji="${esc(emoji)}" aria-pressed="${mine?.emoji===emoji}" aria-label="${esc(name)}" title="${esc(name)}">${esc(emoji)}</button>`).join('');
+  const roster=reactions.map(r=>`<div class="reaction-author">${reactionBadge(r)}<span>${esc(r.username)}</span><span class="reaction-name">${esc(data.reaction_choices[r.emoji])}</span></div>`).join('');
+  const controls=reactionsOpen(task)?`<div class="menu-label">Your reaction</div><div class="reaction-choices">${choices}</div>${mine?menuItem('remove-reaction','Remove my reaction','close'):''}`:'';
+  return `<div class="reaction-menu" data-id="${esc(task.id)}" tabindex="-1">${controls}${roster?(controls?'<hr>':'')+'<div class="menu-label">Reactions</div>'+roster:''}</div>`;
+}
+function syncReactionMenu(){
+  const menu=$('#popover .reaction-menu');
+  if(!menu)return;
+  const task=data.tasks.find(item=>item.id===menu.dataset.id);
+  if(!task || (!reactionsOpen(task) && !task.reactions?.length)){closePopover();return;}
+  const html=reactionMenu(task);
+  if(menu.outerHTML===html)return;
+  const focused=menu.contains(document.activeElement)?document.activeElement.dataset:null;
+  menu.outerHTML=html;
+  if(focused){
+    const buttons=Array.from(document.querySelectorAll('#popover .reaction-menu button'));
+    (buttons.find(b=>b.dataset.action===focused.action && b.dataset.emoji===focused.emoji)||buttons[0])?.focus({preventScroll:true});
+  }
+  if(popAnchor?.isConnected)positionPopover(popAnchor,$('#popover'));
+}
 function taskRow(t,cols) {
   const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'', late=t.status!=='done'&&t.due_date&&t.due_date<data.today;
   const canReorder=sort==='manual'&&layout==='table'&&groupBy==='group'&&!!listById(view)&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter;
   const cells={
+    reactions:reactionCell(t),
     person:`<button class="person-cell" data-action="person-cell" aria-label="Assign ${esc(t.title)}" aria-description="${esc(t.assignee||'Unassigned')}" ${disabled}>${personAvatar(t.assignee)}</button>`,
     status:`<button class="label-cell status-${t.status}" style="background:${statusColorFor(t.list_id,t.status)};color:#fff" data-action="status-cell" aria-label="Status for ${esc(t.title)}: ${esc(statusLabelFor(t.list_id,t.status))}" ${disabled}>${esc(statusLabelFor(t.list_id,t.status))}</button>`,
     date:`<div class="date-cell ${late?'late':''}">${t.due_date?icon(t.status==='done'?'done':late?'clock':'calendar'):''}<span>${t.due_date?esc(formatDate(t.due_date)):'—'}</span><input type="date" data-field="due_date" value="${esc(t.due_date)}" min="1900-01-01" max="2200-12-31" aria-label="Date for ${esc(t.title)}" ${disabled}></div>`,
@@ -576,6 +613,19 @@ document.addEventListener('click',async event=>{
   const a=b.dataset.action,t=data.tasks.find(t=>t.id===b.closest('[data-id]')?.dataset.id);
   try {
     if(a==='share-board')await openSharing(listById(b.dataset.listId));
+    else if(a==='item-reactions'){
+      if(popAnchor===b){closePopover();return;}
+      showPopover(b,reactionMenu(t));
+      $('#popover').setAttribute('aria-label','Item reactions');
+      if(!reactionsOpen(t))$('#popover .reaction-menu').focus();
+    }
+    else if(a==='set-reaction' || a==='remove-reaction'){
+      if(!t)return;
+      const id=t.id,anchor=popAnchor;
+      closePopover();anchor?.focus();
+      await api('tasks/'+id+'/reaction','PATCH',{emoji:a==='remove-reaction'?null:b.dataset.emoji});
+      await pollLive();
+    }
     else if(a==='open-invitation')openInvitation(data.invitations.find(i=>i.id===b.dataset.invite));
     else if(a==='new')openEditor();
     else if(a==='edit')openEditor(t);
@@ -727,7 +777,7 @@ document.addEventListener('contextmenu',event=>{
   event.preventDefault();popTask=task;popSubIndex=row.classList.contains('subitem-row')?Number(row.dataset.subindex):-1;
   showPopover({getBoundingClientRect:()=>({left:event.clientX,bottom:event.clientY})},popSubIndex>=0?subitemContextMenu():itemContextMenu());
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closePopover();if(!auth||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
 window.addEventListener('resize',closePopover);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && auth){startLive();pollLive();}});
 init();
