@@ -117,11 +117,11 @@ function makeGroups(tasks) {
     const board=listById(t.list_id); let key,name,color,defaults;
     if(groupBy==='status'){key=t.status;name=statusLabelFor(t.list_id,key);color=statusColorFor(t.list_id,key);defaults={list_id:currentList?.id||t.list_id,status:key};}
     else if(groupBy==='board'||!currentList){key=t.list_id;name=board?.name||'Items';color=groupColors[data.lists.indexOf(board)%groupColors.length];defaults={list_id:t.list_id};}
-    else {key=t.category;name=t.category||'Items';color=(data.groups||[]).find(g=>g.list_id===view&&g.name===key)?.color||groupColors[groups.size%groupColors.length];defaults={list_id:view,category:t.category};}
+    else {key=t.category||'Items';name=key;color=(data.groups||[]).find(g=>g.list_id===view&&g.name===key)?.color||groupColors[groups.size%groupColors.length];defaults={list_id:view,category:t.category};}
     add(key,name,color,defaults);groups.get(key).tasks.push(t);
   }
   if(!tasks.length&&!filtered&&!isArchive()&&groupBy==='group'){
-    if(currentList&&!groups.size)add('','Items',groupColors[0],{list_id:view});
+    if(currentList&&!groups.size&&!data.trashed_groups?.some(g=>g.list_id===view))add('Items','Items',groupColors[0],{list_id:view});
     else if(!currentList)data.lists.filter(l=>!l.deleted_at).forEach((l,i)=>add(l.id,l.name,groupColors[i%groupColors.length],{list_id:l.id}));
   }
   return [...groups.values()];
@@ -146,6 +146,15 @@ function renderTasks() {
   else if(layout==='calendar') renderCalendar(tasks);
   else $('#task-content').innerHTML=renderedGroups.length?renderedGroups.map(groupTable).join('')+(!isArchive()?'<button class="add-group-button secondary" data-action="add-group">'+icon('plus')+'Add new group</button>':''):`<div class="empty"><div class="empty-icon">${icon(search?'search':'board')}</div><h2>${search||statusFilter||priorityFilter||personFilter?'No matching items':view==='archived'?'No archived items':'No items here yet'}</h2><p>${view==='trash'?'Items moved to trash will appear here.':view==='archived'?'Archived items will appear here.':view==='completed'?'Completed items will appear here.':'Add an item or adjust your filters to get started.'}</p>${!isArchive()?'<button class="primary" data-action="new">'+icon('plus')+'New item</button>':''}</div>`;
   if(view==='trash'&&data.lists.some(l=>l.deleted_at))$('#task-content').insertAdjacentHTML('afterbegin',`<section class="deleted-boards"><h2>Boards in trash</h2>${data.lists.filter(l=>l.deleted_at).map(l=>`<div class="deleted-board-row"><span>${icon('board')}<strong>${esc(l.name)}</strong><small>${data.tasks.filter(t=>t.list_id===l.id&&!t.deleted_at).length} items</small></span><button class="secondary" data-action="restore-board" data-list-id="${l.id}">Restore board</button></div>`).join('')}</section>`);
+  if (view==='trash' && data.trashed_groups?.length) {
+    const groups=data.trashed_groups.filter(g=>!listById(g.list_id)?.deleted_at && (!search || (g.name+' '+listById(g.list_id)?.name).toLowerCase().includes(search.trim().toLowerCase())));
+    if (groups.length) {
+      $('#task-content .empty')?.remove();
+      $('#task-content').insertAdjacentHTML('afterbegin',`<section class="deleted-boards"><h2>Groups in trash</h2>${groups.map(g=>
+        `<div class="deleted-board-row"><span>${icon('group')}<strong>${esc(g.name)}</strong><small>${esc(listById(g.list_id).name)}</small></span>
+        ${editableBoard(g.list_id)?`<button class="secondary" data-action="restore-group" data-group-id="${esc(g.id)}">Restore group</button>`:''}</div>`).join('')}</section>`);
+    }
+  }
   $('#task-content').querySelectorAll('.board-table thead th').forEach(header=>{const name=$('.editable-column',header);if(!name)return;header.classList.add('column-heading');header.insertAdjacentHTML('beforeend',`<button class="icon-button column-more" data-action="column-options" data-list-id="${name.dataset.listId}" data-column="${name.dataset.column}" aria-label="Options for ${esc(name.textContent)} column" title="Column options">${icon('more')}</button>`);});
   applyBoardPermissions();
   renderSelection(); bindBoardInputs();
@@ -163,9 +172,10 @@ function statusBar(tasks){return `<div class="status-summary" aria-label="${task
 function groupTable(g,index) {
   const collapsed=collapsedGroups.has(view+'|'+g.key)&&!(search||statusFilter||priorityFilter||personFilter), cols=shownColumns(g.defaults.list_id), fixedWidth=cols.reduce((n,k)=>n+({person:90,status:142,date:140,priority:130,board:140,quantity:100,repeat:145})[k]||140,74);
   const limit=groupLimits.get(view+'|'+g.key)||100;
-  const record=groupBy==='group'&&listById(view)?(data.groups||[]).find(x=>x.list_id===view&&x.name===g.name):null;
+  const boardGroup=groupBy==='group' && listById(view) && !isArchive();
+  const record=boardGroup?(data.groups||[]).find(x=>x.list_id===view&&x.name===g.key):null;
   const headingHtml=record?`<button class="editable-heading" data-action="edit-group-name" data-group-id="${record.id}">${esc(g.name)}</button>`:groupBy!=='status'&&!listById(view)&&listById(g.defaults.list_id)?`<button class="editable-heading" data-action="edit-board-name" data-list-id="${g.defaults.list_id}">${esc(g.name)}</button>`:esc(g.name);
-  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${record?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record.id}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
+  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${boardGroup&&editableBoard(view)?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record?.id||''}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
 }
 function dateRange(tasks){const dates=tasks.map(t=>t.due_date).filter(Boolean).sort();return dates.length?`<span class="date-range">${esc(formatDate(dates[0]))}${dates[0]!==dates.at(-1)?' – '+esc(formatDate(dates.at(-1))):''}</span>`:'';}
 function quantityTotal(tasks){const values=tasks.filter(t=>t.quantity.trim()!==''&&Number.isFinite(Number(t.quantity)));return values.length?`<span class="date-range">${values.reduce((s,t)=>s+Number(t.quantity),0)} sum</span>`:'';}
@@ -366,6 +376,31 @@ function openGroupDialog(){
   small.innerHTML=`<form id="group-form"><div class="dialog-head"><h2 id="small-heading">Add a group</h2><button type="button" class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div><div class="dialog-body"><label class="field">Board<select name="list_id">${listOptions(listById(view)?.id||firstEditableBoard()?.id)}</select></label><label class="field">Group name<input name="name" required maxlength="100" placeholder="e.g. This week"></label><label class="field">Group color<input name="color" type="color" value="${groupColors[(data.groups||[]).length%groupColors.length]}"></label><div class="form-error" role="alert"></div></div><div class="dialog-footer"><button class="secondary" type="button" data-action="close-small">Cancel</button><button class="primary" type="submit">Add group</button></div></form>`;small.showModal();$('[name=name]',small).focus();
   $('#group-form').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=$('[type=submit]',form);b.disabled=true;try{const input=Object.fromEntries(new FormData(form));await api('groups','POST',input);groupBy='group';layout='table';await refresh(false);navigate(input.list_id);small.close();notify('Group added.');}catch(err){$('.form-error',form).textContent=err.message;b.disabled=false;}};
 }
+function openDeleteGroup(group) {
+  closePopover();
+  const count=data.tasks.filter(t=>t.list_id===group.list_id && (t.category||'Items')===group.name && !t.deleted_at).length;
+  const contents=count?` and ${count===1?'its item':`its ${count} items`}, including subitems,`:'';
+  small.innerHTML=`<form><div class="dialog-head"><h2 id="small-heading">Delete group?</h2><button type="button" class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div>
+    <div class="dialog-body"><p>Move <strong>${esc(group.name)}</strong>${contents} to Trash? You can restore the group for 30 days.</p><div class="form-error" role="alert"></div></div>
+    <div class="dialog-footer"><button type="button" class="secondary" data-action="close-small" autofocus>Cancel</button><button type="submit" class="primary delete-group-button">Delete group</button></div></form>`;
+  small.showModal();
+  $('form',small).onsubmit=async event=>{
+    event.preventDefault();
+    const button=$('button[type=submit]',small);button.disabled=true;
+    try {
+      const trashed=await api('groups/'+group.id,'PATCH',{version:group.version,deleted:true,item_count:count});
+      collapsedGroups.delete(group.list_id+'|'+group.name);
+      groupLimits.delete(group.list_id+'|'+group.name);
+      small.close();await refresh();
+      notify('Group moved to Trash.',()=>restoreGroup(trashed));
+    } catch (error) { $('.form-error',small).textContent=error.message;button.disabled=false; }
+  };
+}
+async function restoreGroup(group) {
+  const restored=await api('groups/'+group.id,'PATCH',{version:group.version,deleted:false});
+  await refresh();
+  notify(`Restored ${restored.name}.`);
+}
 function infoDialog(title,html){small.innerHTML=`<div class="dialog-head"><h2 id="small-heading">${title}</h2><button class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div><div class="dialog-body info-content">${html}</div>`;small.showModal();}
 const automationRecipes={
   'status_changed:move_group':{title:'Move an item',description:'When a status changes, move the item to another group.',icon:'group'},
@@ -462,9 +497,24 @@ document.addEventListener('click',async event=>{
     else if(a==='edit-board-name'){const list=listById(b.dataset.listId);if(list)inlineRename(b,list.name,80,value=>api(`lists/${list.id}`,'PATCH',{version:list.version,name:value}));}
     else if(a==='edit-group-name'){const group=data.groups.find(g=>g.id===b.dataset.groupId);if(group)inlineRename(b,group.name,100,value=>api(`groups/${group.id}`,'PATCH',{version:group.version,name:value}));}
     else if(a==='group-options'){
-      const group=data.groups.find(g=>g.id===b.dataset.groupId),ordered=orderedBoardGroups(group.list_id),index=ordered.findIndex(g=>g.id===group.id),extra=`data-group-id="${group.id}"`;
-      showPopover(b,`<div class="menu-label">${esc(group.name)}</div>`+menuItem('add-group','Add group','group')+menuItem('group-add-item','Add item to group','plus',extra)+menuItem('group-select-all','Select all items','check',extra)+menuItem('group-rename','Rename group','notes',extra)+menuItem('group-color','Change group color','flag',extra)+menuItem('group-collapse',collapsedGroups.has(view+'|'+group.name)?'Expand group':'Collapse group','chevron',extra)+'<hr>'+menuItem('group-move-up','Move group up','arrow',extra+(index?'':' disabled'))+menuItem('group-move-down','Move group down','arrow',extra+(index<ordered.length-1?'':' disabled')));
+      const listId=view, name=renderedGroups[b.closest('.board-group').dataset.group]?.key;
+      if (!name || !editableBoard(listId)) return;
+      let anchor=b, group=data.groups.find(g=>g.id===b.dataset.groupId);
+      const saved=new Set(orderedBoardGroups(listId).map(g=>g.name));
+      if (!group || data.tasks.some(t=>t.list_id===listId && !t.deleted_at && !t.archived_at && (!t.category || !saved.has(t.category)))) {
+        await api(`lists/${listId}/resolve-groups`,'POST',{});
+        await refresh(false);
+        if (view!==listId || !editableBoard(listId)) return;
+        renderTasks();
+        group=data.groups.find(g=>g.list_id===listId && (b.dataset.groupId ? g.id===b.dataset.groupId : g.name===name));
+        anchor=group && document.querySelector(`.group-more[data-group-id="${group.id}"]`);
+        if (!anchor) return;
+      }
+      const ordered=orderedBoardGroups(listId),index=ordered.findIndex(g=>g.id===group.id),extra=`data-group-id="${group.id}"`;
+      showPopover(anchor,`<div class="menu-label">${esc(group.name)}</div>`+menuItem('add-group','Add group','group')+menuItem('group-add-item','Add item to group','plus',extra)+menuItem('group-select-all','Select all items','check',extra)+menuItem('group-rename','Rename group','notes',extra)+menuItem('group-color','Change group color','flag',extra)+menuItem('group-collapse',collapsedGroups.has(view+'|'+group.name)?'Expand group':'Collapse group','chevron',extra)+'<hr>'+menuItem('group-move-up','Move group up','arrow',extra+(index?'':' disabled'))+menuItem('group-move-down','Move group down','arrow',extra+(index<ordered.length-1?'':' disabled'))+'<hr>'+menuItem('group-delete','Delete group','trash',extra));
     }
+    else if(a==='group-delete'){const group=data.groups.find(g=>g.id===b.dataset.groupId);if(group && editableBoard(group.list_id))openDeleteGroup(group);}
+    else if(a==='restore-group'){const group=data.trashed_groups.find(g=>g.id===b.dataset.groupId);if(group && editableBoard(group.list_id))await restoreGroup(group);}
     else if(a==='group-select-all'){const group=data.groups.find(g=>g.id===b.dataset.groupId);renderedGroups.find(g=>g.name===group.name)?.tasks.filter(t=>editableBoard(t.list_id)).forEach(t=>selectedIds.add(t.id));closePopover();renderTasks();}
     else if(a==='group-add-item'){const group=data.groups.find(g=>g.id===b.dataset.groupId);closePopover();collapsedGroups.delete(view+'|'+group.name);renderTasks();document.querySelector(`.board-group[data-group-id="${group.id}"] .group-add input`)?.focus();}
     else if(a==='group-rename'){const group=data.groups.find(g=>g.id===b.dataset.groupId);closePopover();const heading=document.querySelector(`.board-group[data-group-id="${group.id}"] .editable-heading`);if(heading)inlineRename(heading,group.name,100,value=>api(`groups/${group.id}`,'PATCH',{version:group.version,name:value}));}

@@ -332,6 +332,11 @@ export function createApp(options = {}) {
         send(res,200,store.updateList(listMatch[1],input)); return;
       }
       if (method === 'POST' && path === '/api/groups') { access.board(input.list_id,'edit'); send(res,201,store.addGroup(input)); return; }
+      const resolveGroups=path.match(/^\/api\/lists\/([a-z0-9-]+)\/resolve-groups$/i);
+      if (method==='POST' && resolveGroups) {
+        access.board(resolveGroups[1],'edit');
+        send(res,200,store.resolveBoardGroups(resolveGroups[1])); return;
+      }
       if (method === 'POST' && path === '/api/automations') { access.board(input.list_id,'edit'); send(res,201,store.addAutomation(input)); return; }
       const group = path.match(/^\/api\/groups\/([a-z0-9-]+)$/i);
       if (group && method === 'PATCH') {

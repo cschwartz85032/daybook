@@ -5,6 +5,78 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, nextDate, today } from '../lib/store.mjs';
 
+test('the default Items group can be managed on an existing board',t=>{
+  const store=openStore(':memory:');
+  t.after(()=>store.db.close());
+  const [board,other]=store.snapshot().lists;
+  store.addGroup({list_id:board.id,name:'test'});
+  const item=store.insert({list_id:board.id,title:'Review brief'});
+  const sibling=store.insert({list_id:board.id,title:'Confirm date',category:'Items'});
+  const privateItem=store.insert({list_id:other.id,title:'Private'});
+  store.resolveBoardGroups(board.id);
+  store.resolveBoardGroups(board.id);
+  const groups=store.snapshot().groups.filter(g=>g.list_id===board.id);
+  assert.deepEqual(groups.map(g=>g.name),['test','Items']);
+  const items=groups[1];
+  assert.equal(store.findTask(item.id).version,item.version+1);
+  assert.equal(store.findTask(privateItem.id).category,'');
+  const third=store.insert({list_id:board.id,title:'New default item'});
+  assert.equal(third.category,items.name);
+  const moved=store.updateGroup(items.id,{version:items.version,position:0});
+  const renamed=store.updateGroup(items.id,{version:moved.version,name:'Inbox'});
+  for (const row of [item,sibling,third]) assert.equal(store.findTask(row.id).category,'Inbox');
+  store.updateGroup(items.id,{version:renamed.version,deleted:true,item_count:3});
+  assert.equal(store.findTask(privateItem.id).deleted_at,null);
+  const empty=store.addList({name:'Empty board',color:'#123456'});
+  store.resolveBoardGroups(empty.id);
+  const initial=store.get('SELECT * FROM board_groups WHERE list_id=?',empty.id);
+  assert.equal(initial.name,'Items');
+  store.updateGroup(initial.id,{version:initial.version,deleted:true,item_count:0});
+  store.resolveBoardGroups(empty.id);
+  assert.equal(store.get('SELECT count(*) AS n FROM board_groups WHERE list_id=? AND deleted_at IS NULL',empty.id).n,0);
+});
+
+test('group trash restores its batch with subitems, without reviving separately deleted items',t=>{
+  const store=openStore(':memory:'),copy=openStore(':memory:');
+  t.after(()=>{store.db.close();copy.db.close();});
+  const [board,other]=store.snapshot().lists;
+  const group=store.addGroup({list_id:board.id,name:'Review',color:'#123456'});
+  const item=title=>store.insert({title,list_id:board.id,category:group.name,checklist:[{title:'Sign off',done:false}]});
+  const first=item('First'),second=item('Second'),prior=item('Already in Trash'),archived=item('Archived');
+  store.update(prior.id,{version:prior.version,deleted:true});
+  store.update(archived.id,{version:archived.version,archived:true});
+  const elsewhere=store.insert({title:'Other board',list_id:other.id,category:group.name});
+  assert.throws(()=>store.updateGroup(group.id,{version:group.version,deleted:true,item_count:2}),/items in this group changed/);
+  assert.equal(store.findTask(first.id).deleted_at,null);
+  const deleted=store.updateGroup(group.id,{version:group.version,deleted:true,item_count:3});
+  assert.ok(deleted.deleted_at);
+  assert.equal(store.findTask(elsewhere.id).deleted_at,null);
+  assert.equal(store.findTask(prior.id).deleted_group_id,null);
+  assert.equal(store.findTask(archived.id).deleted_group_id,group.id);
+  const restoredItem=store.update(first.id,{version:store.findTask(first.id).version,deleted:false});
+  assert.equal(restoredItem.category,'');
+  store.update(first.id,{version:restoredItem.version,deleted:true});
+  store.addGroup({list_id:board.id,name:group.name});
+  copy.importData(store.snapshot());
+  const saved=copy.snapshot().groups.find(g=>g.deleted_at);
+  const recovered=copy.updateGroup(saved.id,{version:saved.version,deleted:false});
+  assert.equal(recovered.color,'#123456');
+  assert.equal(recovered.name,'Review (restored)');
+  const recoveredItem=copy.snapshot().tasks.find(t=>t.title==='Second');
+  assert.equal(recoveredItem.category,recovered.name);
+  assert.equal(recoveredItem.checklist[0].title,'Sign off');
+  assert.equal(recoveredItem.deleted_at,null);
+  assert.equal(store.findTask(second.id).deleted_group_id,group.id);
+  store.updateGroup(group.id,{version:deleted.version,deleted:false});
+  assert.ok(store.findTask(first.id).deleted_at);
+  assert.ok(store.findTask(prior.id).deleted_at);
+  assert.ok(store.findTask(archived.id).archived_at);
+  const empty=store.addGroup({list_id:board.id,name:'Empty'});
+  store.updateGroup(empty.id,{version:empty.version,deleted:true});
+  store.purgeExpiredTrash(new Date(Date.now()+31*86400000));
+  assert.equal(store.get('SELECT id FROM board_groups WHERE id=?',empty.id),undefined);
+});
+
 test('board upgrade preserves existing items and adds persistent groups and people', () => {
   const dir = mkdtempSync(join(tmpdir(),'daybook-upgrade-')), path = join(dir,'v1.sqlite');
   let s = openStore(path);
@@ -24,7 +96,7 @@ test('board upgrade preserves existing items and adds persistent groups and peop
     assert.equal(s.findTask(original.id).assignee,'owner');
     assert.equal(s.findTask(original.id).category,'Next week');
     assert.equal(s.findTask(original.id).version,edited.version);
-    assert.equal(s.get('PRAGMA user_version').user_version,16);
+    assert.equal(s.get('PRAGMA user_version').user_version,17);
   } finally {s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -36,7 +108,7 @@ test('schema 3 upgrade keeps imported items while adding editable board settings
     const task=s.insert({title:'Imported item',list_id,source_id:'monday:example',checklist:[{id:'subitem',title:'Nested',done:false}]});
     s.db.exec('ALTER TABLE tasks DROP COLUMN archived_at; ALTER TABLE tasks DROP COLUMN converted_into; ALTER TABLE lists DROP COLUMN column_labels; ALTER TABLE lists DROP COLUMN status_settings; ALTER TABLE lists DROP COLUMN subitem_status_settings; ALTER TABLE lists DROP COLUMN deleted_at; ALTER TABLE lists DROP COLUMN version; ALTER TABLE board_groups DROP COLUMN version; PRAGMA user_version=3');
     s.db.close();s=openStore(path);
-    assert.equal(s.get('PRAGMA user_version').user_version,16);
+    assert.equal(s.get('PRAGMA user_version').user_version,17);
     assert.equal(s.findTask(task.id).source_id,'monday:example');
     assert.equal(s.findTask(task.id).checklist[0].title,'Nested');
     assert.equal(s.get('SELECT column_labels FROM lists WHERE id=?',list_id).column_labels,'{}');
@@ -234,7 +306,7 @@ test('schema 8 migration keeps the displayed order of existing group items',()=>
     s.db.close();s=openStore(path);
     const rows=s.all('SELECT title,order_position FROM tasks WHERE list_id=? AND category=? ORDER BY order_position',list_id,'Today');
     assert.deepEqual(rows.map(row=>row.title),['Newer','Older']);
-    assert.equal(s.get('PRAGMA user_version').user_version,16);
+    assert.equal(s.get('PRAGMA user_version').user_version,17);
   }finally{s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 

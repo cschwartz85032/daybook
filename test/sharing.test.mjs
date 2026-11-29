@@ -56,6 +56,18 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   assert.equal((await accept(editor,editorId)).status,200);
   const viewerId = await invite(editor,'viewer');
   assert.equal((await accept(viewer,viewerId)).status,200);
+  const group=await (await editor('groups','POST',{list_id:shared.id,name:'Editor group'})).json();
+  const groupPath='groups/'+group.id;
+  assert.equal((await viewer('lists/'+shared.id+'/resolve-groups','POST',{})).status,403);
+  assert.equal((await editor('lists/'+privateBoard.id+'/resolve-groups','POST',{})).status,404);
+  assert.equal((await editor('lists/'+shared.id+'/resolve-groups','POST',{})).status,200);
+  assert.equal((await viewer(groupPath,'PATCH',{version:group.version,deleted:true})).status,403);
+  assert.equal((await friend(groupPath,'PATCH',{version:group.version,deleted:true})).status,404);
+  const trashed=await (await editor(groupPath,'PATCH',{version:group.version,deleted:true,item_count:0})).json();
+  assert.ok(trashed.deleted_at);
+  assert.ok((await (await editor('data')).json()).trashed_groups.some(g=>g.id===group.id));
+  assert.equal((await viewer(groupPath,'PATCH',{version:trashed.version,deleted:false})).status,403);
+  assert.equal((await editor(groupPath,'PATCH',{version:trashed.version,deleted:false})).status,200);
   assert.equal((await remember(viewer,shared.id)).status,200);
   assert.equal(await saved(viewer),shared.id);
   assert.equal(await saved(owner),privateBoard.id);
