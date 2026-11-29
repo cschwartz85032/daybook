@@ -19,6 +19,34 @@ const icons = {
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.list}</svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
+function personIdentity(label){
+  const key=label.normalize('NFC').toLowerCase();
+  if(!/^\+?[\d\s().-]+$/.test(key))return key;
+  const digits=key.replace(/\D/g,'');
+  if(key.startsWith('+') && /^[1-9]\d{7,14}$/.test(digits))return '+'+digits;
+  if(!key.startsWith('+') && /^\d{10}$/.test(digits))return '+1'+digits;
+  if(!key.startsWith('+') && /^1\d{10}$/.test(digits))return '+'+digits;
+  return key;
+}
+function personColor(key){
+  // Hash the entire identity so the color is independent of initials, board and roster order.
+  let hash=2166136261;
+  for(const char of key)hash=Math.imul(hash^char.codePointAt(0),16777619)>>>0;
+  const hue=hash%360+((hash>>>8)%100)/100;
+  const lightness=45+((hash>>>16)%80)/10;
+  return `oklch(${lightness}% 0.13 ${hue})`;
+}
+function personAvatar(name,size='small'){
+  const label=String(name??'').trim();
+  if(!label)return `<span class="avatar ${size} is-unassigned" aria-hidden="true" title="Unassigned">${icon('person')}</span>`;
+  const key=personIdentity(label);
+  const content=isMobileContact(key)?icon('person'):esc(Array.from(label).slice(0,2).join('').toUpperCase());
+  return `<span class="avatar ${size}" style="--person-color:${personColor(key)}" aria-hidden="true" title="${esc(label)}">${content}</span>`;
+}
+function syncEditorAvatar(){
+  const field=$('[name=assignee]',editor);
+  $('[data-assignee-avatar]',editor).innerHTML=personAvatar(field.value,'compact');
+}
 const $ = (s, context = document) => context.querySelector(s);
 const app = $('#app'), editor = $('#editor'), small = $('#small-dialog');
 function dialogBackdropAt(event) {
@@ -91,7 +119,7 @@ function updatesFor(sourceId,boardId) {
   return (updateIndex.get(sourceId)||[]).filter(u=>u.list_id===boardId || (!u.list_id && data.workspace_owner));
 }
 function updateCards(sourceId,boardId) {
-  return updatesFor(sourceId,boardId).map(u => `<article class="update-card"><div class="update-meta"><strong>${esc(u.creator)}</strong><time datetime="${esc(u.created_at)}">${esc(new Intl.DateTimeFormat('en-US',{dateStyle:'medium'}).format(new Date(u.created_at)))}</time></div>${u.text_body ? `<p>${esc(u.text_body).replace(/\n/g,'<br>')}</p>` : ''}${u.assets?.length ? `<div class="update-assets">${u.assets.map(a => { const ext=String(a.file_extension||'').toLowerCase().replace(/^\./,''); const path=`./api/assets/${encodeURIComponent(a.id)}.${encodeURIComponent(ext)}`; return `<a href="${path}" target="_blank" rel="noopener" aria-label="Open ${esc(a.name)}">${/^(jpg|jpeg|png|gif|webp)$/.test(ext)?`<img src="${path}" alt="${esc(a.name)}" loading="lazy">`:`${icon('download')} ${esc(a.name)}`}</a>`; }).join('')}</div>` : ''}</article>`).join('');
+  return updatesFor(sourceId,boardId).map(u => `<article class="update-card"><div class="update-meta"><strong class="update-author">${personAvatar(u.creator,'compact')}${esc(u.creator)}</strong><time datetime="${esc(u.created_at)}">${esc(new Intl.DateTimeFormat('en-US',{dateStyle:'medium'}).format(new Date(u.created_at)))}</time></div>${u.text_body ? `<p>${esc(u.text_body).replace(/\n/g,'<br>')}</p>` : ''}${u.assets?.length ? `<div class="update-assets">${u.assets.map(a => { const ext=String(a.file_extension||'').toLowerCase().replace(/^\./,''); const path=`./api/assets/${encodeURIComponent(a.id)}.${encodeURIComponent(ext)}`; return `<a href="${path}" target="_blank" rel="noopener" aria-label="Open ${esc(a.name)}">${/^(jpg|jpeg|png|gif|webp)$/.test(ext)?`<img src="${path}" alt="${esc(a.name)}" loading="lazy">`:`${icon('download')} ${esc(a.name)}`}</a>`; }).join('')}</div>` : ''}</article>`).join('');
 }
 function renderUpdatesSection(task,key=updateKeyFor(task)) {
   const updates=updatesFor(key,task.list_id);
@@ -138,7 +166,7 @@ function openEditor(task, defaults = {}) {
   selected = task || null;
   const t = task || {title:'',notes:'',list_id:listById(view)?.id || firstEditableBoard()?.id,status:'todo',priority:'none',due_date:view === 'today' ? data.today : '',category:'',quantity:'',repeat:'none',checklist:[],assignee:'',...defaults};
   editChecklist = structuredClone(t.checklist);
-  editor.innerHTML = `<form id="task-form"><div class="dialog-head"><h2 id="editor-heading">${task ? 'Item details' : 'New item'}</h2><button type="button" class="icon-button" data-action="close-editor" aria-label="Close task editor">${icon('close')}</button></div><div class="dialog-body"><label class="field">Item name<input class="title-input" name="title" value="${esc(t.title)}" required maxlength="500" placeholder="Name your item"></label><div class="dialog-grid"><label class="field">Board<select name="list_id">${listOptions(t.list_id)}</select></label><label class="field">Status<select name="status">${options(statusLabelsFor(t.list_id),t.status)}</select></label><label class="field">Due date<input name="due_date" type="date" value="${esc(t.due_date)}" min="1900-01-01" max="2200-12-31"></label><label class="field">Priority<select name="priority">${options(priorityNames,t.priority)}</select></label><label class="field">Group<input list="group-options" name="category" maxlength="100" value="${esc(t.category)}" placeholder="e.g. This week, Next week"></label><datalist id="group-options">${(data.groups||[]).filter(g=>g.list_id===t.list_id).map(g=>`<option value="${esc(g.name)}"></option>`).join('')}</datalist><label class="field">Person<input list="assignees-${esc(t.list_id)}" name="assignee" value="${esc(t.assignee)}" maxlength="254" placeholder="Unassigned"></label><label class="field">Quantity<input name="quantity" maxlength="100" value="${esc(t.quantity)}" placeholder="e.g. 2, one box"></label></div><label class="field">Repeat<select name="repeat">${options(repeatNames,t.repeat)}</select></label><p class="hint">Completing a repeating task creates the next occurrence. The completed task stays in your history.</p><label class="field">Notes<textarea name="notes" rows="4" maxlength="50000" placeholder="A few details, a link, a reminder…">${esc(t.notes)}</textarea></label><div class="subtask-heading"><span>Subitems</span><button type="button" class="quiet-link" data-action="add-subtask">${icon('plus')}Add subitem</button></div><div class="checklist" id="checklist"></div>${t.next_task_id ? '<p class="hint">The next occurrence has already been created. Reopening this task will keep that occurrence.</p>' : ''}<div class="form-error" role="alert"></div></div><div class="dialog-footer">${task ? `<button type="button" class="quiet-link ${t.deleted_at ? '' : 'danger'}" data-action="${t.deleted_at ? 'restore-editor' : 'delete'}">${icon(t.deleted_at ? 'repeat' : 'trash')}${t.deleted_at ? 'Restore item' : 'Delete item'}</button>` : ''}<div class="actions"><button type="button" class="secondary" data-action="close-editor">Cancel</button><button type="submit" class="primary" ${t.deleted_at ? 'disabled' : ''}>${task ? 'Save changes' : 'Add item'}</button></div></div></form>`;
+  editor.innerHTML = `<form id="task-form"><div class="dialog-head"><h2 id="editor-heading">${task ? 'Item details' : 'New item'}</h2><button type="button" class="icon-button" data-action="close-editor" aria-label="Close task editor">${icon('close')}</button></div><div class="dialog-body"><label class="field">Item name<input class="title-input" name="title" value="${esc(t.title)}" required maxlength="500" placeholder="Name your item"></label><div class="dialog-grid"><label class="field">Board<select name="list_id">${listOptions(t.list_id)}</select></label><label class="field">Status<select name="status">${options(statusLabelsFor(t.list_id),t.status)}</select></label><label class="field">Due date<input name="due_date" type="date" value="${esc(t.due_date)}" min="1900-01-01" max="2200-12-31"></label><label class="field">Priority<select name="priority">${options(priorityNames,t.priority)}</select></label><label class="field">Group<input list="group-options" name="category" maxlength="100" value="${esc(t.category)}" placeholder="e.g. This week, Next week"></label><datalist id="group-options">${(data.groups||[]).filter(g=>g.list_id===t.list_id).map(g=>`<option value="${esc(g.name)}"></option>`).join('')}</datalist><label class="field">Person<span class="assignee-field"><span data-assignee-avatar>${personAvatar(t.assignee,'compact')}</span><input list="assignees-${esc(t.list_id)}" name="assignee" value="${esc(t.assignee)}" maxlength="254" placeholder="Unassigned"></span></label><label class="field">Quantity<input name="quantity" maxlength="100" value="${esc(t.quantity)}" placeholder="e.g. 2, one box"></label></div><label class="field">Repeat<select name="repeat">${options(repeatNames,t.repeat)}</select></label><p class="hint">Completing a repeating task creates the next occurrence. The completed task stays in your history.</p><label class="field">Notes<textarea name="notes" rows="4" maxlength="50000" placeholder="A few details, a link, a reminder…">${esc(t.notes)}</textarea></label><div class="subtask-heading"><span>Subitems</span><button type="button" class="quiet-link" data-action="add-subtask">${icon('plus')}Add subitem</button></div><div class="checklist" id="checklist"></div>${t.next_task_id ? '<p class="hint">The next occurrence has already been created. Reopening this task will keep that occurrence.</p>' : ''}<div class="form-error" role="alert"></div></div><div class="dialog-footer">${task ? `<button type="button" class="quiet-link ${t.deleted_at ? '' : 'danger'}" data-action="${t.deleted_at ? 'restore-editor' : 'delete'}">${icon(t.deleted_at ? 'repeat' : 'trash')}${t.deleted_at ? 'Restore item' : 'Delete item'}</button>` : ''}<div class="actions"><button type="button" class="secondary" data-action="close-editor">Cancel</button><button type="submit" class="primary" ${t.deleted_at ? 'disabled' : ''}>${task ? 'Save changes' : 'Add item'}</button></div></div></form>`;
   $('[name=priority]',editor).closest('label').insertAdjacentHTML('beforebegin',`<label class="field">Completed On<input name="completed_on" type="date" value="${esc(t.completed_on||'')}" min="1900-01-01" max="2200-12-31"></label>`);
   renderChecklist();
   if(task){$('#checklist').insertAdjacentHTML('afterend',renderUpdatesSection(task));bindUpdateComposer(editor,task);}
@@ -148,6 +176,7 @@ function openEditor(task, defaults = {}) {
     for (const button of editor.querySelectorAll('button:not([data-action="close-editor"])')) button.hidden=true;
     $('.dialog-footer',editor).hidden=true;
   }
+  $('[name=assignee]',editor).oninput=syncEditorAvatar;
   $('#task-form').onsubmit = saveTask;
   $('[name=list_id]',editor).onchange=e=>{ $('[name=assignee]',editor).setAttribute('list','assignees-'+e.target.value); $('#group-options').innerHTML=(data.groups||[]).filter(g=>g.list_id===e.target.value).map(g=>`<option value="${esc(g.name)}"></option>`).join(''); $('[name=status]',editor).innerHTML=options(statusLabelsFor(e.target.value),'todo'); };
   if (!editor.open) editor.showModal();

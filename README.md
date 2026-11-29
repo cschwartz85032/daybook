@@ -123,7 +123,7 @@ npm start
 
 The development server binds to `127.0.0.1:8098`. `npm test` runs the persistence, import, automation, and authentication tests; `npm run check` checks the JavaScript syntax. Node's built-in SQLite module may print an experimental warning on some Node 24 releases.
 
-With Playwright and Chrome installed, run `node --test test/browser/shared-items.test.mjs` to check item creation across two signed-in browsers.
+With Playwright and Chrome installed, run `node --test test/browser/*.test.mjs` to check shared item creation and person colors across signed-in browsers.
 
 ## Scope
 
