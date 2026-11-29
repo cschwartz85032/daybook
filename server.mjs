@@ -214,7 +214,7 @@ export function createApp(options = {}) {
       }
       if(path==='/api/uploads'&&method==='POST'){
         if (input.list_id != null) access.board(input.list_id,'edit');
-        else access.requireOwner();
+        else access.requireWorkspaceOwner();
         const name=String(input.name||'');
         const ext=name.split('.').pop().toLowerCase();
         if(name.length>200||!Object.hasOwn(uploadTypes,ext)||typeof input.bytes!=='string')throw new InputError('Choose a supported image or document.');
@@ -229,7 +229,7 @@ export function createApp(options = {}) {
       if (path === '/api/session' && method === 'GET') { send(res, 200, { username: auth.username, csrf: auth.csrf }); return; }
       if (path === '/api/logout' && method === 'POST') { store.run('DELETE FROM sessions WHERE token_hash=?', auth.token_hash); send(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); return; }
       if (path === '/api/data' && method === 'GET') {
-        if (access.owner) store.runScheduledAutomations();
+        if (access.workspaceOwner) store.runScheduledAutomations();
         send(res,200,{...access.snapshot(false),sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
           sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure}); return;
       }
@@ -256,7 +256,7 @@ export function createApp(options = {}) {
         const [,boardId,id,channel]=deliveryRoute;
         const allowed=access.board(boardId,'share');
         const pending=pendingInvitation(store,id);
-        if (pending?.list_id!==boardId || (!access.owner && (pending.invited_by!==auth.user_id || (pending.role==='edit' && allowed.role!=='edit')))) throw new InputError('Invitation unavailable.',404);
+        if (pending?.list_id!==boardId || (allowed.role!=='owner' && (pending.invited_by!==auth.user_id || (pending.role==='edit' && allowed.role!=='edit')))) throw new InputError('Invitation unavailable.',404);
         if (channel==='email') send(res,200,{email:await emails.send(boardId,id)});
         else send(res,200,await texts.send(boardId,id,auth,input.sms_consent));
         return;
@@ -286,7 +286,7 @@ export function createApp(options = {}) {
               result.sms={state:'limited',reason:error.message};
             }
           } else if (serverSmsOnly && mobileAccount(pending?.username)) result.sms={state:'unsent'};
-          else if (result.needs_setup && access.owner) result.setup=issueSetupCode(store,id,result.id);
+          else if (result.needs_setup && access.board(id).role==='owner') result.setup=issueSetupCode(store,id,result.id);
           send(res,201,result); return;
         }
         if (member && method === 'PATCH') { send(res,200,{ok:true,...access.manage(id,member,input)}); return; }
@@ -295,8 +295,8 @@ export function createApp(options = {}) {
       if (accept && method === 'POST') { send(res,200,access.accept(accept[1])); return; }
 
       if (path === '/api/tasks' && method === 'POST') {
-        access.board(input.list_id,'edit');
-        if (!access.owner && input.source_id) throw new InputError('Source IDs are assigned during import.');
+        const permission=access.board(input.list_id,'edit');
+        if (input.source_id && (!access.workspaceOwner || permission.role!=='owner')) throw new InputError('Source IDs are assigned during import.');
         send(res,201,store.insert(input)); return;
       }
       const taskRoute = path.match(/^\/api\/tasks\/([a-z0-9-]+)(?:\/(.*))?$/i);
@@ -325,7 +325,9 @@ export function createApp(options = {}) {
           if (child?.[2] === 'move') { send(res,200,store.moveSubitem(id,child[1],input.parent_id)); return; }
         }
       }
-      if (path === '/api/lists' && method === 'POST') { access.requireOwner(); send(res,201,store.addList(input)); return; }
+      if (path === '/api/lists' && method === 'POST') {
+        send(res,201,store.addList({name:input.name,color:input.color,source_id:access.workspaceOwner?input.source_id:null},auth.user_id)); return;
+      }
       const listMatch = path.match(/^\/api\/lists\/([a-z0-9-]+)$/i);
       if (listMatch && method === 'PATCH') {
         access.board(listMatch[1],'deleted' in input ? 'owner' : 'edit');
@@ -349,7 +351,7 @@ export function createApp(options = {}) {
         send(res,200,store.updateAutomation(rule[1],input)); return;
       }
       if (path === '/api/import' && method === 'POST') {
-        access.requireOwner(); const result=store.importData(input); purgeExpiredTrash(); send(res,200,result); return;
+        access.requireWorkspaceOwner(); const result=store.importData(input); purgeExpiredTrash(); send(res,200,result); return;
       }
       throw new InputError('Not found.', 404);
     } catch (e) {

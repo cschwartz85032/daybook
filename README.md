@@ -54,7 +54,7 @@ docker compose up -d
 curl -fsS http://127.0.0.1:8098/healthz
 ```
 
-The account command creates the sole owner account. Running it again changes the credentials and signs out the owner’s existing sessions. There is no default production password. The base Compose file binds Daybook only to the server's loopback address and keeps SQLite and backup files in named volumes.
+The account command creates the workspace owner account. Running it again changes the credentials and signs out the owner’s existing sessions. There is no default production password. The base Compose file binds Daybook only to the server's loopback address and keeps SQLite and backup files in named volumes.
 
 ## Share a board
 
@@ -124,4 +124,4 @@ The development server binds to `127.0.0.1:8098`. `npm test` runs the persistenc
 
 ## Scope
 
-Daybook has one workspace owner who creates boards, manages accounts, and imports data. Members use the boards shared with them. Monday webhooks, email/push notifications, and time tracking are outside the current scope.
+Every signed-in member can create a private board using **Add board**. The creator owns the board and manages its invitations, permissions, and Trash. The sidebar lists **My boards** and **Shared with me**. The workspace owner also manages accounts and imports data into their own boards. Monday webhooks, email/push notifications, and time tracking are outside the current scope.

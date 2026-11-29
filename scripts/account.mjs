@@ -23,7 +23,10 @@ export async function setAccount(dbPath, username, password, { member = false } 
       const id = (member ? existing?.id : owner?.user_id) || randomUUID();
       store.run(`INSERT INTO users(id,username,salt,password_hash) VALUES(?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash`,id,username,salt,hash);
-      if (!member && !owner) store.run('INSERT INTO workspace_owner VALUES(1,?)',id);
+      if (!member && !owner) {
+        store.run('INSERT INTO workspace_owner VALUES(1,?)',id);
+        store.run('UPDATE lists SET owner_id=? WHERE owner_id IS NULL',id);
+      }
       store.run('DELETE FROM pending_accounts WHERE user_id=?',id);
       store.run('DELETE FROM setup_codes WHERE invitation_id IN (SELECT id FROM board_members WHERE user_id=?)',id);
       store.run('DELETE FROM sessions WHERE user_id=?',id);

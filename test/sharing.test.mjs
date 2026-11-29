@@ -129,6 +129,40 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   assert.equal((await owner('lists/'+privateBoard.id,'PATCH',{version:privateBoard.version,deleted:true})).status,200);
   assert.equal(await saved(owner),null);
   assert.equal((await remember(owner,privateBoard.id)).status,404);
+  await t.test('a viewer owns their new board and controls sharing independently',async()=>{
+    const created=await viewer('lists','POST',{name:shared.name,color:'#123456',owner_id:'ignored'});
+    assert.equal(created.status,201);
+    const personal=await created.json(),membersPath='lists/'+personal.id+'/members';
+    assert.equal((await viewer('lists','POST',{name:shared.name})).status,400);
+    const listFor=async(actor,id)=>(await (await actor('data')).json()).lists.find(b=>b.id===id);
+    assert.equal((await listFor(viewer,shared.id)).role,'view');
+    assert.equal((await listFor(viewer,personal.id)).role,'owner');
+    assert.equal(await listFor(owner,personal.id),undefined);
+    assert.equal((await owner(membersPath)).status,404);
+    assert.equal((await viewer('tasks','POST',{list_id:shared.id,title:'Original'})).status,403);
+    const ownItem=await (await viewer('tasks','POST',{list_id:personal.id,title:'My item'})).json();
+    const ownAsset=await attach(viewer,ownItem,'Personal attachment');
+    assert.equal((await viewer(filePath(ownAsset))).status,200);
+    assert.equal((await owner(filePath(ownAsset))).status,404);
+    assert.ok(!(await (await owner('export')).json()).tasks.some(t=>t.id===ownItem.id));
+    assert.equal((await owner('import','POST',{tasks:[{list_id:personal.id,title:'Imported'}]})).status,400);
+    assert.equal((await viewer(membersPath,'POST',{username:'viewer'})).status,400);
+    const invited=await viewer(membersPath,'POST',{username:'owner',role:'edit',sharing:true});
+    assert.equal(invited.status,201);
+    const memberId=(await invited.json()).id;
+    await accept(owner,memberId);
+    assert.equal((await listFor(owner,personal.id)).role,'edit');
+    assert.equal((await owner(filePath(ownAsset))).status,200);
+    assert.equal((await owner('lists/'+personal.id,'PATCH',{version:personal.version,deleted:true})).status,403);
+    assert.equal((await viewer(membersPath+'/'+memberId,'PATCH',{remove:true})).status,200);
+    assert.equal((await owner(filePath(ownAsset))).status,404);
+    const deleted=await (await viewer('lists/'+personal.id,'PATCH',{version:personal.version,deleted:true})).json();
+    assert.ok((await listFor(viewer,personal.id)).deleted_at);
+    assert.equal((await viewer('lists/'+personal.id,'PATCH',{version:deleted.version,deleted:false})).status,200);
+    const restored=await listFor(await signIn('viewer'),personal.id);
+    assert.equal(restored.role,'owner');
+    assert.equal(restored.deleted_at,null);
+  });
 });
 
 test('upgrade attributes existing board content and imported child updates to the original owner’s boards', async t => {
@@ -140,11 +174,13 @@ test('upgrade attributes existing board content and imported child updates to th
   const [board,other] = store.snapshot().lists;
   const task = store.insert({title:'Imported',list_id:board.id,checklist:[{id:'1234',done:false,title:'Child'}]});
   store.addSubitemUpdate(task.id,'1234',{text_body:'Existing child update'},'Author');
-  store.db.exec('DROP TABLE workspace_owner; DROP INDEX item_updates_list; ALTER TABLE item_updates DROP COLUMN list_id; PRAGMA user_version=10');
+  store.db.exec('DROP TABLE workspace_owner; DROP INDEX lists_owner_name; ALTER TABLE lists DROP COLUMN owner_id; CREATE UNIQUE INDEX legacy_board_name ON lists(name); DROP INDEX item_updates_list; ALTER TABLE item_updates DROP COLUMN list_id; PRAGMA user_version=10');
   store.db.close();
   store = openStore(path);
   try {
     assert.equal(store.get('SELECT username FROM users JOIN workspace_owner ON users.id=workspace_owner.user_id').username,'original-owner');
+    assert.equal(store.get('SELECT count(*) AS n FROM lists WHERE owner_id IS NOT (SELECT user_id FROM workspace_owner)').n,0);
+    assert.deepEqual(store.all('PRAGMA foreign_key_check'),[]);
     assert.equal(store.snapshot([other.id]).updates.length,0);
     assert.equal(store.snapshot([board.id]).updates[0].text_body,'Existing child update');
     store.update(task.id,{version:1,list_id:other.id});
