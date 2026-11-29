@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createApp} from '../../server.mjs';
+import {setAccount} from '../../scripts/account.mjs';
+import {boardAccess} from '../../lib/sharing.mjs';
+import test from 'node:test';
+import {createRequire} from 'node:module';
+
+const {chromium}=createRequire(import.meta.url)('playwright');
+test('guest-created items reach an owner with a draft or an open menu',async t=>{
+
+  const dir=await mkdtemp(join(tmpdir(),'daybook-guest-items-')),dbPath=join(dir,'test.sqlite');
+  const password='Test accounts for live editing';
+  for(const username of ['owner','editor'])await setAccount(dbPath,username,password,{member:username!=='owner'});
+  const app=createApp({dbPath,publicUrl:'http://127.0.0.1',smsProvider:null,mailer:null}),errors=[];
+  let browser;
+  t.after(async()=>{
+    await browser?.close();
+    app.closeLive();
+    await new Promise(resolve=>app.server.close(resolve));
+    app.store.db.close();
+    await rm(dir,{recursive:true,force:true});
+  });
+  await new Promise((resolve,reject)=>app.server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  app.publicUrl.port=String(app.server.address().port);
+  const site=app.publicUrl.href;
+  const store=app.store,board=store.addList({name:'Shared project'});
+  const access=name=>boardAccess(store,store.get('SELECT id FROM users WHERE username=?',name).id);
+  const invitation=access('owner').invite(board.id,{username:'editor',role:'edit'});
+  access('editor').accept(invitation.id);
+  store.insert({list_id:board.id,title:'Initial'});
+  browser=await chromium.launch({channel:'chrome',headless:true});
+  async function login(username){
+    const context=await browser.newContext();
+    const page=await context.newPage();page.setDefaultTimeout(7000);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(site+'?board='+board.id);
+    await page.locator('#login-form [name=username]').fill(username);
+    await page.locator('#login-form [name=password]').fill(password);
+    await page.locator('#login-form button').click();
+    await page.getByRole('heading',{name:board.name,exact:true}).waitFor();
+    await page.waitForFunction(()=>connection?.readyState===1);
+    return page;
+  }
+  const owner=await login('owner'),guest=await login('editor');
+  const input=page=>page.locator('.group-add input').first();
+  const row=(page,name)=>page.getByRole('textbox',{name:'Item name: '+name,exact:true});
+  await input(guest).fill('Via Enter');await input(guest).press('Enter');
+  await row(owner,'Via Enter').waitFor();
+  await input(owner).fill('Owner draft');
+  await input(guest).fill('While owner types');await input(guest).press('Enter');
+  await owner.waitForFunction(()=>data.tasks.some(t=>t.title==='While owner types'));
+  await row(owner,'While owner types').waitFor();
+  assert.ok(await input(owner).evaluate(el=>el===document.activeElement));
+  assert.equal(await input(owner).inputValue(),'Owner draft');
+  await input(guest).fill('Click away');await guest.locator('.board-description').click();
+  await row(owner,'Click away').waitFor();
+  assert.equal(store.get('SELECT COUNT(*) AS n FROM tasks WHERE title=?','Click away').n,1);
+  assert.equal(await input(owner).inputValue(),'Owner draft');
+  await input(guest).fill('Discard this');await input(guest).press('Escape');
+  await input(guest).fill('Add button');await guest.locator('.group-add button').first().click();
+  await row(owner,'Add button').waitFor();assert.equal(store.get('SELECT COUNT(*) AS n FROM tasks WHERE title=?','Add button').n,1);
+  assert.equal(store.get('SELECT COUNT(*) AS n FROM tasks WHERE title=?','Discard this').n,0);
+  assert.equal(store.get('SELECT COUNT(*) AS n FROM tasks WHERE title=?','Owner draft').n,0);
+  await input(guest).fill('');await input(owner).fill('');await owner.locator('.board-description').click();
+  await owner.locator('[data-action=person-cell]').first().click();
+  await guest.locator('.split-button [data-action=new]').click();
+  assert.equal(await guest.locator('#task-form [name=list_id]').inputValue(),board.id);
+  await guest.locator('#task-form [name=title]').fill('Via dialog');await guest.locator('#task-form [type=submit]').click();
+  await row(owner,'Via dialog').waitFor();
+  assert.ok(await owner.locator('#popover [data-action=set-person]').first().isVisible());
+  assert.deepEqual(errors,[]);
+});

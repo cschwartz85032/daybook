@@ -198,7 +198,7 @@ function groupTable(g,index) {
   const boardGroup=groupBy==='group' && listById(view) && !isArchive();
   const record=boardGroup?(data.groups||[]).find(x=>x.list_id===view&&x.name===g.key):null;
   const headingHtml=record?`<button class="editable-heading" data-action="edit-group-name" data-group-id="${record.id}">${esc(g.name)}</button>`:groupBy!=='status'&&!listById(view)&&listById(g.defaults.list_id)?`<button class="editable-heading" data-action="edit-board-name" data-list-id="${g.defaults.list_id}">${esc(g.name)}</button>`:esc(g.name);
-  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${boardGroup&&editableBoard(view)?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record?.id||''}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
+  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${boardGroup&&editableBoard(view)?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record?.id||''}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}" data-add-key="${esc(groupAddKey(g))}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
 }
 function dateRange(tasks){const dates=tasks.map(t=>t.due_date).filter(Boolean).sort();return dates.length?`<span class="date-range">${esc(formatDate(dates[0]))}${dates[0]!==dates.at(-1)?' – '+esc(formatDate(dates.at(-1))):''}</span>`:'';}
 function quantityTotal(tasks){const values=tasks.filter(t=>t.quantity.trim()!==''&&Number.isFinite(Number(t.quantity)));return values.length?`<span class="date-range">${values.reduce((s,t)=>s+Number(t.quantity),0)} sum</span>`:'';}
@@ -256,6 +256,41 @@ async function moveItemTo(sourceId,targetId,after,category){
   try{await api(`tasks/${sourceId}/reorder`,'POST',{version:source.version,...(target?{target_id:targetId}:{category}),after});await refresh();notify(source.category===(target?.category??category)?'Item order saved.':'Item moved to another group.');}
   catch(e){if(e.status===409)await refresh();handleError(e);}
 }
+function groupAddKey(group){return JSON.stringify([group.defaults.list_id,group.key]);}
+function bindGroupAdd(form){
+  const input=form.elements.title,group=renderedGroups[form.dataset.group],boardView=view;
+  let saving=false;
+  async function save(advance){
+    const title=input.value.trim();
+    if(saving || !title || !editableBoard(group.defaults.list_id) || listById(group.defaults.list_id)?.deleted_at)return;
+    const account=auth,cursor=data.live_cursor,params={...group.defaults,title,...(boardView==='today'?{due_date:data.today}:{})};
+    saving=true;input.readOnly=true;
+    try{
+      const added=await api('tasks','POST',params);
+      if(account!==auth)return;
+      input.value='';
+      if(!listById(added.list_id))return;
+      // A newer feed packet may already have moved or removed this item.
+      if(data.live_cursor===cursor && !data.tasks.some(item=>item.id===added.id))data.tasks.unshift(added);
+      const resume=advance && view===boardView && (form.contains(document.activeElement)||document.activeElement===document.body);
+      if(resume){
+        renderTasks();revealAddedItem(added);
+        document.querySelector('.group-add[data-add-key="'+CSS.escape(form.dataset.addKey)+'"] input')?.focus();
+      }else paintLiveBoard(false);
+      notify('Item added.');
+    }catch(e){
+      if(account===auth){
+        const retry=view===boardView && document.querySelector('.group-add[data-add-key="'+CSS.escape(form.dataset.addKey)+'"] input');
+        if(retry && !retry.value)retry.value=title;
+        handleError(e);
+      }
+    }
+    finally{saving=false;input.readOnly=false;finishLivePaint();}
+  }
+  form.onsubmit=e=>{e.preventDefault();save(true);};
+  input.onblur=e=>{if(document.hasFocus() && e.relatedTarget?.form!==form)save(false);};
+  input.onkeydown=e=>{if(e.key==='Escape' && !e.isComposing && !saving){input.value='';input.blur();}};
+}
 function bindBoardInputs(){
   document.querySelectorAll('.item-drag-handle').forEach(handle=>{
     const clearTargets=()=>{document.querySelectorAll('.item-row').forEach(row=>row.classList.remove('item-drop-before','item-drop-after'));document.querySelectorAll('.board-group').forEach(section=>section.classList.remove('item-drop-group-start','item-drop-group-end'));};
@@ -295,7 +330,7 @@ function bindBoardInputs(){
     const finish=commit=>{const drag=groupPointerDrag;groupPointerDrag=null;document.querySelectorAll('.board-group').forEach(section=>section.classList.remove('group-dragging','group-drop-before','group-drop-after'));if(commit&&drag?.active&&drag.targetId)moveGroupTo(drag.sourceId,drag.targetId,drag.after);};
     handle.onpointerup=()=>finish(true);handle.onpointercancel=()=>finish(false);
   });
-  document.querySelectorAll('.group-add').forEach(form=>form.onsubmit=async e=>{e.preventDefault();const group=renderedGroups[form.dataset.group],input=$('input',form),title=input.value.trim();if(!title)return;input.disabled=true;try{const added=await api('tasks','POST',{...group.defaults,title,...(view==='today'?{due_date:data.today}:{})});await refresh();revealAddedItem(added);notify('Item added.');const next=[...document.querySelectorAll('.group-add')].find(f=>renderedGroups[f.dataset.group]?.key===group.key);$('input',next||document)?.focus();}catch(err){handleError(err);input.disabled=false;}});
+  document.querySelectorAll('.group-add').forEach(bindGroupAdd);
   const taskMap=new Map(data.tasks.map(task=>[task.id,task]));
   document.querySelectorAll('[data-field],[data-custom-column],[data-subfield]').forEach(input=>bindLiveCell(input,taskMap.get(input.closest('[data-id]').dataset.id)));
   document.querySelectorAll('[data-select-item]').forEach(input=>input.onchange=()=>{input.checked?selectedIds.add(input.dataset.selectItem):selectedIds.delete(input.dataset.selectItem);renderTasks();});
@@ -364,7 +399,8 @@ async function bulkSubitemAction(action){
   }catch(e){await refresh();handleError(e);}
 }
 function closePopover(){const p=$('#popover');if(p){p.hidden=true;p.innerHTML='';}popAnchor=null;}
-function showPopover(anchor,html){const p=$('#popover'),r=anchor.getBoundingClientRect();popAnchor=anchor;p.setAttribute('aria-label',anchor.dataset?.action==='group-options'?'Group options':'Board options');p.innerHTML=html;p.hidden=false;p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-12))+'px';p.style.top=Math.max(8,Math.min(r.bottom+6,innerHeight-p.offsetHeight-12))+'px';$('button,input,select,a',p)?.focus();}
+function positionPopover(anchor,p){const r=anchor.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-12))+'px';p.style.top=Math.max(8,Math.min(r.bottom+6,innerHeight-p.offsetHeight-12))+'px';}
+function showPopover(anchor,html){const p=$('#popover');popAnchor=anchor;p.setAttribute('aria-label',anchor.dataset?.action==='group-options'?'Group options':'Board options');p.innerHTML=html;p.hidden=false;positionPopover(anchor,p);$('button,input,select,a',p)?.focus();}
 function menuItem(action,label,ic='list',extra=''){return `<button class="menu-item${ic==='trash'?' danger':''}" data-action="${action}" ${extra}>${icon(ic)}${label}</button>`;}
 function itemContextMenu(){return menuItem('copy-item-name','Copy name','notes')+menuItem('paste-item-name','Paste','notes')+menuItem('edit-pop','Open item','notes')+menuItem('open-item-tab','Open in new tab','arrow')+menuItem('copy-item-link','Copy item link','link')+'<hr>'+menuItem('move-pop','Move to','arrow')+menuItem('duplicate-pop','Duplicate','board')+menuItem('create-below','Create new item below','plus')+menuItem('add-subitem-pop','Add subitem','plus')+menuItem('convert-pop','Convert to subitem','group')+'<hr>'+menuItem('archive-pop','Archive','board')+menuItem('delete-pop','Delete item','trash');}
 function subitemContextMenu(){return menuItem('copy-subitem-name','Copy name','notes')+menuItem('rename-subitem','Rename','notes')+menuItem('duplicate-subitem','Duplicate subitem','board')+menuItem('move-subitem-pop','Move to parent','arrow')+menuItem('convert-subitem-item','Convert to item','group')+'<hr>'+menuItem('delete-subitem','Delete subitem','trash');}

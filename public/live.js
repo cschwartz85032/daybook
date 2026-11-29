@@ -125,6 +125,10 @@ document.addEventListener('compositionend',()=>{composing=false;finishLivePaint(
 function paintLiveBoard(structure=true){
   if(!app.querySelector('.main'))return;
   const field=document.activeElement,cell=liveCells.get(field);
+  const composer=field.closest?.('.group-add')?.elements.title===field?field.form:null;
+  const menuOpen=!$('#popover').hidden;
+  const anchor=menuOpen && popAnchor instanceof Element?popAnchor:null;
+  const anchorRow=anchor?.closest('.item-row,.kanban-card');
   let draft,range;
   if(cell && !composing && !cell.saving && !field.disabled){
     const task=data.tasks.find(t=>t.id===cell.taskId);
@@ -136,20 +140,38 @@ function paintLiveBoard(structure=true){
       if(field.type==='text')range=[field.selectionStart,field.selectionEnd,field.selectionDirection];
     }
   }
-  if(composing || groupPointerDrag || itemPointerDrag || !$('#popover').hidden ||
-      (app.contains(field) && !cell && field.matches('input:not([type=checkbox]),textarea,select,[contenteditable=true]'))){
+  // Keep a draft in place if its group has disappeared while the user is typing.
+  const keepComposer=composer && (field.readOnly || (field.value &&
+    !makeGroups(visibleTasks()).some(group=>groupAddKey(group)===composer.dataset.addKey)));
+  const keepMenu=menuOpen && (structure || (anchor && $('#task-content').contains(anchor) && !anchorRow));
+  if(composing || groupPointerDrag || itemPointerDrag || keepComposer || keepMenu ||
+      (app.contains(field) && !cell && !composer && field.matches('input:not([type=checkbox]),textarea,select,[contenteditable=true]'))){
     pendingBoardPaint=true;
     if(field.id==='search' || field.id==='board-search')renderTasks();
     return;
   }
-  pendingBoardPaint=false;
+  pendingBoardPaint=menuOpen && pendingBoardPaint;
   // Replacing a focused text box can dispatch change. Only a user action commits a draft.
   if(cell){field.onchange=null;field.onblur=null;}
+  if(composer){
+    draft=field.value;range=[field.selectionStart,field.selectionEnd,field.selectionDirection];
+    field.onblur=null;
+  }
   if(structure)render();
   else{
     renderTasks();
     const count=$('.primary-nav .nav-count');
     if(count)count.textContent=data.tasks.filter(t=>active(t)&&t.due_date&&t.due_date<=data.today).length;
+  }
+  if(composer){
+    const next=app.querySelector('.group-add[data-add-key="'+CSS.escape(composer.dataset.addKey)+'"] input');
+    if(next){next.value=draft;next.focus({preventScroll:true});next.setSelectionRange(...range);}
+  }
+  if(anchor && !anchor.isConnected){
+    const row=anchorRow && app.querySelector('[data-id="'+CSS.escape(anchorRow.dataset.id)+'"].'+(anchorRow.matches('.kanban-card')?'kanban-card':'item-row'));
+    const next=row && Array.from(row.querySelectorAll('[data-action]')).find(b=>sameValue({...b.dataset},{...anchor.dataset}));
+    if(next){popAnchor=next;positionPopover(next,$('#popover'));}
+    else closePopover();
   }
   if(cell && !cell.saving && !field.disabled && !editor.open && !small.open){
     const next=Array.from(app.querySelectorAll('[data-field],[data-custom-column],[data-subfield]')).find(el=>{
