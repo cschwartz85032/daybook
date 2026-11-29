@@ -77,6 +77,16 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   await page.keyboard.press('Escape');
   await row.locator('[data-action=expand-item]').click();
   assert.equal(await color(table.locator('.subitem-person-cell .avatar')),memberColor);
+  const sub=table.locator('.subitem-row').first();
+  await sub.locator('.person-cell').click();
+  await page.locator('#popover [data-action=set-person]').filter({hasText:owner}).click();
+  await sub.locator('.avatar[title="'+owner+'"]').waitFor();
+  await sub.locator('[data-action=status-cell]').click();
+  await page.locator('#popover [data-action=set-status][data-value=doing]').click();
+  await sub.getByRole('button',{name:'Status for Subitem: Working on it'}).waitFor();
+  assert.equal(await sub.locator('.date-cell input[type=date]').count(),1);
+  assert.equal(store.findTask(item.id).assignee,member);
+  assert.equal(store.findTask(item.id).status,'todo');
   await row.locator('[data-action=show-updates]').click();
   assert.equal(await color(page.locator('.update-author .avatar')),memberColor);
   const preview=page.locator('[data-assignee-avatar] .avatar');
@@ -101,6 +111,11 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   await t.test('two members can give one item separate hearts with their own avatar colors',async()=>{
     await page.goto(site+'?board='+board.id,{waitUntil:'domcontentloaded'});
     const cell=p=>p.locator('.item-row[data-id="'+item.id+'"] .reaction-cell');
+    assert.equal(await cell(page).count(),0);
+    await page.locator('[data-action=add-column-menu]').first().click();
+    await page.getByRole('button',{name:'Reactions',exact:true}).click();
+    await page.locator('#add-column-form button[type=submit]').click();
+    await cell(page).waitFor();await cell(viewer).waitFor();
     const react=async(p,name)=>{
       await cell(p).click();
       await p.locator('#popover').getByRole('button',{name,exact:true}).click();
@@ -124,5 +139,16 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
     await viewer.reload({waitUntil:'domcontentloaded'});
     await cell(viewer).locator('[title="'+member+' · Celebrate"]').waitFor();
     assert.equal(await cell(viewer).locator('.reaction-badge').count(),1);
+    await cell(viewer).click();
+    await viewer.locator('#popover').getByRole('button',{name:'Animals & Nature',exact:true}).click();
+    await viewer.locator('#popover').getByRole('button',{name:'monkey face',exact:true}).waitFor();
+    const search=viewer.getByRole('searchbox',{name:'Search emoji'});
+    await search.fill('🧑🏾‍🚀');
+    await react(page,'Thumbs up');
+    await viewer.locator('.reaction-author [title="'+owner+' · Thumbs up"]').waitFor();
+    assert.equal(await search.inputValue(),'🧑🏾‍🚀');
+    await search.press('Enter');
+    await cell(page).locator('[title*="astronaut"]').waitFor();
+    assert.ok(!JSON.parse(store.get('SELECT custom_columns FROM lists WHERE id=?',other.id).custom_columns).length);
   });
 });

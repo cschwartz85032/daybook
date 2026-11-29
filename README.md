@@ -7,8 +7,8 @@ Daybook is a self-hosted board workspace for projects, routines, and everyday ta
 - Main Table, Kanban, and Calendar update automatically while a shared board is open. Item and subitem comments appear as people post them. If two people edit the same field, Daybook keeps the draft and lets the editor choose which value to save.
 - Colored groups and status labels; inline editing; drag-to-reorder groups and items, including moves between groups; board and group menus.
 - Owners and editors can choose **Delete group** from a group’s menu. The group and its items move to **Trash**, where **Restore group** brings them back together for 30 days.
-- Item reactions in the board table, with a separate emoji and person-colored dot for each member who reacts. Members with View or Edit access can react.
-- Board-specific Text, Numbers, Date, and Status columns with editable item values, header menus, and saved column settings.
+- Add a Reactions column from the table’s **+** menu on each board that wants one. Members with View or Edit access can choose one emoji per item using search, categories, skin tones, or their recent choices. Each reaction has a dot in that member’s color.
+- Board-specific Text, Numbers, Date, Status, and Reactions columns with editable item values, header menus, and saved column settings.
 - Subitems with their own status, assignee, date, updates, and attachments.
 - Item and subitem updates with photos and documents (5 MB per file).
 - Board automations for status-driven moves, completion dates, update posts, due-date reminders, and monthly item creation. Due-date reminders appear in the automation run log; email and push delivery are not included.

@@ -37,17 +37,11 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .subitem-name-cell .subitem-title-input{flex:1;min-width:0;padding-left:10px}
 .subitem-name-cell .icon-button{flex:none;width:22px;height:22px;color:#8b8d9d;opacity:0}
 .subitem-row:hover .subitem-name-cell .icon-button,.subitem-name-cell .icon-button:focus-visible{opacity:1}
-.subitem-person-cell,.subitem-date-cell{position:relative;display:flex;align-items:center;justify-content:center;height:28px}
 .avatar.compact{width:21px;height:21px;border:0;font-size:10px}
 .account-avatar-button{display:inline-flex;padding:0;border-radius:50%}
 .assignee-field,.update-author{display:flex;align-items:center;gap:7px}
 .assignee-field [data-assignee-avatar]{display:inline-flex}
 .assignee-field input{flex:1}
-.subitem-person-cell .subitem-person-input,.subitem-date-cell .subitem-date-input{position:absolute;inset:0;width:100%;height:28px;opacity:0;cursor:pointer}
-.subitem-person-cell .subitem-person-input:focus,.subitem-date-cell .subitem-date-input:focus{opacity:1;background:#fff;cursor:text}
-.subitem-date-cell{color:#8b8d9d}
-.subitem-table .subitem-status{display:block;height:28px;border-radius:0;text-align:center;appearance:none;cursor:pointer;padding:0 5px}
-.subitem-table .subitem-status:hover{filter:brightness(1.04)}
 .subitem-table tfoot td{height:29px!important;background:#fff;border-bottom:1px solid #dfe2eb}
 .subitem-table tfoot td:first-child{border-right:1px solid #dfe2eb}
 .subitem-add{min-height:28px;height:28px;padding:0 9px;gap:7px}
@@ -283,9 +277,30 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .reaction-add{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:4px;color:var(--muted)}
 .reaction-add svg{width:17px;height:17px}
 .reaction-cell:hover .reaction-add,.reaction-cell:focus-visible .reaction-add{color:var(--blue);background:#e8f2ff}
-.reaction-choices{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:0 3px 3px}
-.reaction-choice{height:34px;min-width:34px;border-radius:4px;font-size:19px;line-height:1}
+.popover:has(daybook-emoji-picker){width:min(348px,calc(100vw - 20px));padding:12px}
+daybook-emoji-picker{display:block;min-width:0}
+.emoji-tools{display:flex;align-items:center;gap:6px}
+.emoji-search{display:flex;align-items:center;gap:7px;flex:1;min-width:0;border:1px solid var(--line);border-radius:5px;padding:0 8px;color:var(--muted);height:34px}
+.emoji-search:focus-within{border-color:var(--blue)}
+.emoji-search svg{width:16px;height:16px}
+.emoji-search input{border:0;outline:0;background:none;width:100%;min-width:0}
+.emoji-tone{position:relative;display:grid;place-items:center;height:34px;width:34px;border:1px solid var(--line);border-radius:5px}
+.emoji-tone select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.emoji-tone:focus-within{outline:2px solid var(--blue)}
+.emoji-categories{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin-top:6px}
+.emoji-categories button{flex:1;min-width:0;height:32px;padding:0;font-size:15px;border-bottom:2px solid transparent}
+.emoji-categories button:hover,.emoji-categories button[aria-pressed=true]{background:#f2f5fb}
+.emoji-categories button[aria-pressed=true]{border-bottom-color:var(--blue)}
+.emoji-scroll{height:clamp(100px,24dvh,192px);overflow:auto;overscroll-behavior:contain}
+.emoji-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
+.emoji-more{margin:6px auto;display:block}
+.reaction-details{max-height:22dvh;overflow:auto}
+.reaction-details:not(:empty){border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+.subitem-table .person-cell,.subitem-table .label-cell,.subitem-table .date-cell{width:100%;height:28px}
+.reaction-choice{height:34px;min-width:0;padding:0;border-radius:4px;font-size:21px;line-height:1}
 .reaction-choice:hover{background:var(--hover)}
 .reaction-choice[aria-pressed=true]{background:#e8f2ff;box-shadow:inset 0 0 0 1px var(--blue)}
 .reaction-author{display:flex;align-items:center;gap:8px;padding:5px 7px;font-size:13px;overflow-wrap:anywhere}
 .reaction-name{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+
+.subitem-name-cell .subitem-more{opacity:1}

@@ -10,7 +10,8 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync } from '
 import { randomUUID } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openStore, InputError, REACTIONS } from './lib/store.mjs';
+import { openStore, InputError } from './lib/store.mjs';
+import { favorites } from './public/emoji.mjs';
 import { token, digest, passwordHash, verifyPassword } from './lib/auth.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,9 @@ export function createApp(options = {}) {
   const cookie = (value, maxAge) => `${cookieName}=${value}; Path=${base || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${publicUrl.protocol === 'https:' ? '; Secure' : ''}`;
   const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/sharing.js',['sharing.js','text/javascript; charset=utf-8']], ['/live.js',['live.js','text/javascript; charset=utf-8']], ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']], ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]].map(([url, [file, type]]) => [url, { body: readFileSync(resolve(root, 'public', file)), type }]));
   const maxBody = 8 * 1024 * 1024;
+  for(const file of ['emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
+    staticFiles.set('/'+file,{body:readFileSync(resolve(root,'public',file)),type:'text/javascript; charset=utf-8'});
+  }
   if (hasProgram) {
     for (const page of programPages) staticFiles.set('/sms/'+page,{body:readFileSync(resolve(programDir,page+'.html')),type:'text/html; charset=utf-8'});
     const screenshot=resolve(programDir,'share.png');
@@ -144,6 +148,7 @@ export function createApp(options = {}) {
       const method = req.method;
       if (method === 'GET' && path === '/healthz') { store.get('SELECT 1'); send(res, 200, { status: 'ok' }); return; }
       if (['GET', 'HEAD'].includes(method) && staticFiles.has(path)) {
+        if(path==='/emoji-18.0.mjs')res.setHeader('Cache-Control','public, max-age=31536000, immutable');
         const f = staticFiles.get(path); res.writeHead(200, { 'Content-Type': f.type }); res.end(method === 'HEAD' ? undefined : f.body); return;
       }
       if (!path.startsWith('/api/')) throw new InputError('Not found.', 404);
@@ -238,7 +243,7 @@ export function createApp(options = {}) {
       if (path === '/api/data' && method === 'GET') {
         if (access.workspaceOwner) store.runScheduledAutomations();
         send(res,200,{...live.snapshot(auth.user_id),live_session:auth.csrf,sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
-          sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure,reaction_choices:REACTIONS}); return;
+          sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure,reaction_choices:favorites}); return;
       }
       if (path === '/api/preferences/last-board' && method === 'PATCH') {
         access.board(input.list_id,'open');

@@ -110,6 +110,20 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   const task = await (await editor('tasks','POST',{list_id:shared.id,title:'Shared task'})).json();
   await t.test('members react independently without changing the item edit version',async()=>{
     const path='tasks/'+task.id+'/reaction';
+    const reactionColumn={id:'col_reactions01',type:'reactions',name:'Reactions'};
+    const board=app.store.get('SELECT version FROM lists WHERE id=?',shared.id);
+    // A reaction saved by the earlier built-in column is still available when this board opts in.
+    app.store.run('INSERT INTO item_reactions(task_id,username,emoji) VALUES(?,?,?)',task.id,'owner','🎉');
+    assert.equal((await owner(path,'PATCH',{emoji:'🦦'})).status,409);
+    assert.equal((await viewer('lists/'+shared.id,'PATCH',{version:board.version,custom_columns:[reactionColumn]})).status,403);
+    assert.equal((await editor('lists/'+shared.id,'PATCH',{version:board.version,custom_columns:[reactionColumn]})).status,200);
+    assert.deepEqual(app.store.findTask(task.id).reactions,[{username:'owner',emoji:'🎉'}]);
+    assert.equal((await owner(path,'PATCH',{emoji:null})).status,200);
+    for(const emoji of ['🧑🏾‍🚀','🇳🇿','1️⃣','🫩','🫪','❤️‍🔥','🦦']){
+      assert.equal((await viewer(path,'PATCH',{emoji})).status,200,emoji);
+      assert.equal(app.store.findTask(task.id).reactions[0].emoji,emoji);
+    }
+    for(const invalid of ['hello','❤️❤️','1','🇽🇽'])assert.equal((await viewer(path,'PATCH',{emoji:invalid})).status,400);
     const before=await (await owner('data')).json();
     const react=(actor,emoji)=>actor(path,'PATCH',{emoji,username:'someone-else'});
     assert.deepEqual((await Promise.all([react(viewer,'❤️'),react(editor,'❤️')])).map(r=>r.status),[200,200]);
