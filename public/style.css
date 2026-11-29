@@ -206,8 +206,8 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .automation-advanced p{font-size:11px;color:#858693;margin:0 0 10px}
 @media(max-width:650px){.automation-recipe-grid,.automation-config{grid-template-columns:1fr}.automation-recipe-choice{min-height:auto}}
 #share-dialog{width:720px;overflow:hidden}
-.menu-item[data-action="group-delete"]{color:#bc2941}
-.delete-group-button{background:#bd2942}.delete-group-button:hover{background:#9b2035}
+.menu-item.danger,.selection-toolbar .danger{color:#bc2941}
+.delete-confirm{background:#bd2942}.delete-confirm:hover{background:#9b2035}
 #share-dialog[open]{display:flex;flex-direction:column}
 #share-dialog .field{margin:0}
 .share-title-group,.share-invite-actions,.share-row-controls,.share-person-name,.invite-delivery{display:flex;align-items:center;gap:10px}

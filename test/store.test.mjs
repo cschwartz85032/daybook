@@ -96,7 +96,7 @@ test('board upgrade preserves existing items and adds persistent groups and peop
     assert.equal(s.findTask(original.id).assignee,'owner');
     assert.equal(s.findTask(original.id).category,'Next week');
     assert.equal(s.findTask(original.id).version,edited.version);
-    assert.equal(s.get('PRAGMA user_version').user_version,18);
+    assert.equal(s.get('PRAGMA user_version').user_version,19);
   } finally {s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -108,7 +108,7 @@ test('schema 3 upgrade keeps imported items while adding editable board settings
     const task=s.insert({title:'Imported item',list_id,source_id:'monday:example',checklist:[{id:'subitem',title:'Nested',done:false}]});
     s.db.exec('ALTER TABLE tasks DROP COLUMN archived_at; ALTER TABLE tasks DROP COLUMN converted_into; ALTER TABLE lists DROP COLUMN column_labels; ALTER TABLE lists DROP COLUMN status_settings; ALTER TABLE lists DROP COLUMN subitem_status_settings; ALTER TABLE lists DROP COLUMN deleted_at; ALTER TABLE lists DROP COLUMN version; ALTER TABLE board_groups DROP COLUMN version; PRAGMA user_version=3');
     s.db.close();s=openStore(path);
-    assert.equal(s.get('PRAGMA user_version').user_version,18);
+    assert.equal(s.get('PRAGMA user_version').user_version,19);
     assert.equal(s.findTask(task.id).source_id,'monday:example');
     assert.equal(s.findTask(task.id).checklist[0].title,'Nested');
     assert.equal(s.get('SELECT column_labels FROM lists WHERE id=?',list_id).column_labels,'{}');
@@ -277,7 +277,7 @@ test('added board columns and item values survive restart and export',()=>{
   }finally{s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
-test('column type changes validate saved values and deletion removes them',()=>{
+test('deleting a custom column preserves its values in Trash for restore',()=>{
   const s=openStore(':memory:');
   try{
     const board=s.snapshot().lists[0],id='col_87654321';
@@ -291,7 +291,47 @@ test('column type changes validate saved values and deletion removes them',()=>{
     assert.throws(()=>s.update(edited.id,{version:edited.version,custom_values:{[id]:'invalid'}}),/must be a number/);
     s.updateList(board.id,{version:list.version,custom_columns:[]});
     assert.equal(s.findTask(item.id).custom_values[id],undefined);
+    const [entry]=s.snapshot().board_trash;
+    const copy=openStore(':memory:');
+    try {
+      copy.importData(s.snapshot());
+      const [saved]=copy.snapshot().board_trash;
+      copy.restoreTrashEntry(saved.id);
+      assert.equal(copy.snapshot().tasks.find(t=>t.title==='Entry').custom_values[id],'42');
+    } finally {copy.db.close();}
+    s.restoreTrashEntry(entry.id);
+    assert.equal(s.findTask(item.id).custom_values[id],'42');
+    const updated=s.snapshot().lists.find(l=>l.id===board.id);
+    assert.deepEqual(JSON.parse(updated.custom_columns),[{id,name:'Amount',type:'number'}]);
+    s.updateList(board.id,{version:updated.version,custom_columns:[]});
+    s.purgeExpiredTrash(new Date(Date.now()+31*86400000));
+    assert.equal(s.snapshot().board_trash.length,0);
   }finally{s.db.close();}
+});
+
+test('subitem Trash follows its parent, preserves edits, and expires updates after 30 days',t=>{
+  const s=openStore(':memory:');t.after(()=>s.db.close());
+  const [board,other]=s.snapshot().lists;
+  const item=s.insert({list_id:board.id,title:'Parent',checklist:['First','Middle','Last'].map(title=>({title,done:false}))});
+  const [first,middle,last]=item.checklist;
+  s.addSubitemUpdate(item.id,middle.id,{text_body:'Keep my note'},'Author');
+  let task=s.update(item.id,{version:item.version,checklist:[last]});
+  task=s.update(task.id,{version:task.version,list_id:other.id,title:'Renamed'});
+  assert.equal(s.snapshot([board.id]).board_trash.length,0);
+  const entries=s.snapshot([other.id]).board_trash;
+  assert.equal(entries.length,2);
+  s.restoreTrashEntry(entries.find(e=>e.object_id===middle.id).id);
+  s.restoreTrashEntry(entries.find(e=>e.object_id===first.id).id);
+  task=s.findTask(item.id);
+  assert.equal(task.title,'Renamed');
+  assert.deepEqual(task.checklist,[first,middle,last]);
+  assert.equal(s.snapshot([other.id]).updates[0].text_body,'Keep my note');
+  s.update(task.id,{version:task.version,checklist:[first,last]});
+  s.purgeExpiredTrash(new Date(Date.now()+29*86400000));
+  assert.equal(s.snapshot().board_trash.length,1);
+  s.purgeExpiredTrash(new Date(Date.now()+31*86400000));
+  assert.equal(s.snapshot().board_trash.length,0);
+  assert.equal(s.snapshot([other.id]).updates.length,0);
 });
 
 test('schema 8 migration keeps the displayed order of existing group items',()=>{
@@ -306,7 +346,7 @@ test('schema 8 migration keeps the displayed order of existing group items',()=>
     s.db.close();s=openStore(path);
     const rows=s.all('SELECT title,order_position FROM tasks WHERE list_id=? AND category=? ORDER BY order_position',list_id,'Today');
     assert.deepEqual(rows.map(row=>row.title),['Newer','Older']);
-    assert.equal(s.get('PRAGMA user_version').user_version,18);
+    assert.equal(s.get('PRAGMA user_version').user_version,19);
   }finally{s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 

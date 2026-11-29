@@ -56,6 +56,20 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   assert.equal((await accept(editor,editorId)).status,200);
   const viewerId = await invite(editor,'viewer');
   assert.equal((await accept(viewer,viewerId)).status,200);
+  await t.test('Trash entries use the board permissions for listing and restoring',async()=>{
+    const item=app.store.insert({list_id:shared.id,title:'Parent fixture',checklist:[{title:'Recover me',done:false}]});
+    assert.equal((await editor('tasks/'+item.id,'PATCH',{version:item.version,checklist:[]})).status,200);
+    const [entry]=(await (await viewer('data')).json()).board_trash;
+    assert.equal(entry.name,'Recover me');
+    assert.equal(entry.payload,undefined);
+    assert.deepEqual((await (await friend('data')).json()).board_trash,[]);
+    const restore='trash/'+entry.id+'/restore';
+    assert.equal((await viewer(restore,'POST',{})).status,403);
+    assert.equal((await friend(restore,'POST',{})).status,404);
+    assert.equal((await editor(restore,'POST',{})).status,200);
+    assert.equal(app.store.findTask(item.id).checklist[0].title,'Recover me');
+    app.store.run('DELETE FROM tasks WHERE id=?',item.id);
+  });
   const group=await (await editor('groups','POST',{list_id:shared.id,name:'Editor group'})).json();
   const groupPath='groups/'+group.id;
   assert.equal((await viewer('lists/'+shared.id+'/resolve-groups','POST',{})).status,403);

@@ -11,7 +11,8 @@ Daybook is a self-hosted board workspace for projects, routines, and everyday ta
 - Subitems with their own status, assignee, date, updates, and attachments.
 - Item and subitem updates with photos and documents (5 MB per file).
 - Board automations for status-driven moves, completion dates, update posts, due-date reminders, and monthly item creation. Due-date reminders appear in the automation run log; email and push delivery are not included.
-- Search, filters, sorting, favorites, bulk actions, recurring items, and 30-day recoverable trash. Deleted boards and items are permanently removed after 30 days, including their updates and attachments.
+- Search, filters, sorting, favorites, bulk actions, and recurring items.
+- **Delete board**, **Delete group**, **Delete item**, **Delete subitem**, and **Delete column** move the selected content to **Trash** for 30 days. Restoring a custom column recovers its saved values on items still on that board. Restoring a subitem returns it to its parent with its updates.
 - CSV/JSON import and JSON export, including source-ID deduplication for repeat imports.
 - Named board invitations with View or Edit permission, optional sharing, and individual revocation.
 - Reopen the last board you visited when you sign in on another device. Direct board, item, and invitation links open their destinations.
