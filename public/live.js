@@ -335,6 +335,7 @@ function syncEditor(task){
   const merged=mergeEditorChildren(old.checklist,editChecklist,task.checklist);
   if(!sameValue(editChecklist,merged))replaceEditorChecklist(merged);
   selected=task;
+  syncEditorAvatar();
   form.elements.assignee.setAttribute('list','assignees-'+form.elements.list_id.value);
   showEditorConflicts();
 }
@@ -394,6 +395,7 @@ function showEditorConflicts(){
         if(idx!==-1)children.splice(idx,0,selected.checklist[idx]);replaceEditorChecklist(children);
       }else{
         form.elements[key].value=selected[key]??'';
+        if(key==='assignee')syncEditorAvatar();
         if(key==='list_id')form.elements.assignee.setAttribute('list','assignees-'+form.elements.list_id.value);
       }
     }

@@ -93,7 +93,7 @@ function memberRow(person,owner) {
   const removeLabel=pending?'Cancel invitation':'Remove access';
   return `<form class="share-person" data-member="${esc(person.id)}" aria-label="Manage ${esc(person.username)}">
     <div class="share-person-line"><div class="share-person-name">
-      <span class="avatar small" aria-hidden="true">${phone?icon('person'):initial(person.username)}</span>
+      ${personAvatar(person.username)}
       <span class="share-identity"><strong>${esc(person.username)}</strong>
         <small>${pending?'Pending invitation':'Invited by '+esc(person.inviter)}</small></span></div>
       <div class="share-row-controls">
@@ -133,7 +133,7 @@ async function openSharing(board, issued, previousForm) {
       ${deliveryButtons(issued.id)}</section>`:''}
     ${owner || people.length?`<section class="share-people"><div class="automation-section-head"><h3>${owner?'People with access':'Your pending invitations'}</h3>
       ${data.sms_enabled && people.some(person=>person.sms)?'<button class="quiet-link" type="button" data-refresh-status>Refresh text status</button>':''}</div>
-      ${owner?`<div class="share-person-line share-owner"><span class="avatar small" aria-hidden="true">${initial(auth.username)}</span><strong>${esc(auth.username)}</strong><span class="share-role">Owner</span></div>`:''}
+      ${owner?`<div class="share-person-line share-owner">${personAvatar(auth.username)}<strong>${esc(auth.username)}</strong><span class="share-role">Owner</span></div>`:''}
       ${people.map(person=>memberRow(person,owner)).join('')}
       </section>`:''}</div>`;
   if (!dialog.open) dialog.showModal();
