@@ -117,7 +117,8 @@ async function openSharing(board, issued, previousForm) {
   const dismissed=()=>previousForm && (!dialog.open || !dialog.contains(previousForm));
   if (dismissed()) return;
   const people = await api(`lists/${board.id}/members`);
-  if (dismissed()) return;
+  if (dismissed() || !listById(board.id)?.sharing || listById(board.id).deleted_at) return;
+  dialog.dataset.boardId=board.id;
   const owner = board.role === 'owner';
   dialog.innerHTML = `<div class="dialog-head"><div class="share-title-group"><span class="share-board-icon">${icon('board')}</span><div><h2 id="share-title">Share board</h2><p class="automation-subtitle">${esc(board.name)}</p></div></div>
     <button type="button" class="icon-button" aria-label="Close" data-dismiss>${icon('close')}</button></div>
@@ -281,7 +282,7 @@ function openRequestedContent() {
     if (query.has('invite')) {
       infoDialog('Board invitation',`<p>This invitation is unavailable to ${esc(auth.username)}.</p><button class="secondary" id="switch-invite-account">Use another account</button>`);
       $('#switch-invite-account',small).onclick=async()=>{
-        try { await api('logout','POST',{}); auth=null; small.close(); await showSignInOrSetup(); } catch (e) { handleError(e); }
+        try { await api('logout','POST',{}); auth=null; clearLiveSession(); small.close(); await showSignInOrSetup(); } catch (e) { handleError(e); }
       };
     } else notify('Board unavailable for this account.');
   }

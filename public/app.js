@@ -60,10 +60,19 @@ function handleError(e) {
   if (e.status === 401) { auth = null; $('#share-dialog').close(); editor.close(); small.close(); renderLogin(); }
   notify(e.message === 'Failed to fetch' ? 'Connection lost. Your changes were not saved. Please try again.' : e.message);
 }
-async function refresh(renderPage = true) { const oldBoard = listById(view); data = await api('data'); if (oldBoard && (!listById(view) || listById(view).deleted_at)) { view='all'; setBoardUrl(null); editor.close(); small.close(); $('#share-dialog').close(); } updateIndex=new Map();for(const u of data.updates||[]){if(!updateIndex.has(u.item_source_id))updateIndex.set(u.item_source_id,[]);updateIndex.get(u.item_source_id).push(u);} if (renderPage) render(); }
+async function refresh(renderPage=true,livePaint=false) {
+  const account=auth,request=++snapshotNumber;
+  const next=await api('data');
+  if(account!==auth)return;
+  if(next.live_session!==auth?.csrf)throw Object.assign(new Error('Your session changed. Please sign in again.'),{status:401});
+  if(request<appliedSnapshotNumber || (data.live_scope===next.live_scope && data.live_cursor>next.live_cursor))return;
+  appliedSnapshotNumber=request;
+  installSnapshot(next,livePaint,renderPage);
+}
 function options(values, current) { return Object.entries(values).map(([v, label]) => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(label)}</option>`).join(''); }
 function listOptions(current) { return data.lists.filter(l=>!l.deleted_at&&(editableBoard(l.id)||l.id===current)).map(l => `<option value="${esc(l.id)}" ${l.id === current ? 'selected' : ''}>${esc(l.name)}</option>`).join(''); }
 function renderLogin() {
+  clearLiveSession();
   app.innerHTML = `<div class="login-page"><section class="login-intro"><div class="brand">${brand()}</div><div class="login-pitch"><div class="eyebrow">WORK, YOUR WAY</div><h1>Everything you need.<br>All on one board.</h1><p>Bring your plans, projects, and everyday work together.</p><div class="login-board-art" aria-hidden="true"><div><span></span><i></i><b></b></div><div><span></span><i></i><b></b></div><div><span></span><i></i><b></b></div><div><span></span><i></i><b></b></div></div></div><div class="bottom-note">Your boards for projects and everyday plans.</div></section><main class="login-main"><form class="login-form" id="login-form"><div class="eyebrow">YOUR WORKSPACE</div><h2>Welcome back.</h2><p>Sign in to pick up where you left off.</p><label class="field">Email, mobile number, or username<input name="username" autocomplete="username" autocapitalize="none" required maxlength="254" autofocus></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><div class="form-error" role="alert"></div><button class="primary" type="submit">Sign in ${icon('arrow')}</button><div class="bottom-note">${icon('lock')}Your boards. Your workspace.</div></form></main></div>`;
   $('#login-form').onsubmit = async event => {
     event.preventDefault(); const form = event.currentTarget, button = $('button', form); button.disabled = true;
@@ -74,7 +83,7 @@ function renderLogin() {
 }
 async function changeTask(task, changes) {
   try { const result = await api(`tasks/${task.id}`, 'PATCH', { ...changes, version: task.version }); await refresh(); return result; }
-  catch (e) { if (e.status === 409) await refresh(); throw e; }
+  catch (e) { if (e.status === 409) await refresh(true,true); throw e; }
 }
 function updateKeyFor(task) { return task.source_id || `daybook:${task.id}`; }
 function subitemUpdateKey(child){return child.source_id||`${/^\d+$/.test(child.id)?'monday':'daybook'}:${child.id}`;}
@@ -86,7 +95,7 @@ function updateCards(sourceId,boardId) {
 }
 function renderUpdatesSection(task,key=updateKeyFor(task)) {
   const updates=updatesFor(key,task.list_id);
-  return `<section id="item-updates" class="item-updates-section"><h3>Updates <span class="update-total">${updates.length}</span></h3>${!editableBoard(task.list_id)||task.deleted_at||task.archived_at?'':`<div class="update-compose"><textarea id="update-text" aria-label="Write an update" maxlength="50000" rows="3" placeholder="Write an update…"></textarea><div class="update-pending-assets" aria-live="polite"></div><div class="update-compose-actions"><div class="update-attach-actions"><button type="button" data-action="take-update-photo" aria-label="Take and attach a photo" title="Take a photo">${icon('camera')}</button><button type="button" data-action="attach-update-file" aria-label="Attach a document" title="Attach a document">${icon('paperclip')}</button><input id="update-photo-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><input id="update-document-input" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/jpeg,image/png,image/gif,image/webp" multiple hidden></div><button type="button" class="primary" data-action="post-update" disabled>Post update</button></div><div class="update-error" role="alert"></div></div>`}<div class="update-list">${updates.length?updateCards(key,task.list_id):'<p class="hint">No updates yet.</p>'}</div></section>`;
+  return `<section id="item-updates" class="item-updates-section" data-live-task="${esc(task.id)}" data-live-child="${key===updateKeyFor(task)?'':esc(key)}"><h3>Updates <span class="update-total">${updates.length}</span></h3>${!editableBoard(task.list_id)||task.deleted_at||task.archived_at?'':`<div class="update-compose"><textarea id="update-text" aria-label="Write an update" maxlength="50000" rows="3" placeholder="Write an update…"></textarea><div class="update-pending-assets" aria-live="polite"></div><div class="update-compose-actions"><div class="update-attach-actions"><button type="button" data-action="take-update-photo" aria-label="Take and attach a photo" title="Take a photo">${icon('camera')}</button><button type="button" data-action="attach-update-file" aria-label="Attach a document" title="Attach a document">${icon('paperclip')}</button><input id="update-photo-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><input id="update-document-input" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,image/jpeg,image/png,image/gif,image/webp" multiple hidden></div><button type="button" class="primary" data-action="post-update" disabled>Post update</button></div><div class="update-error" role="alert"></div></div>`}<div class="update-list">${updates.length?updateCards(key,task.list_id):'<p class="hint">No updates yet.</p>'}</div></section>`;
 }
 function updateComposerState(root=editor){const field=$('#update-text',root),button=$('[data-action=post-update]',root);if(!field||!button)return;button.disabled=!field.value.trim()&&!updateFiles.length;$('.update-pending-assets',root).innerHTML=updateFiles.map((file,index)=>`<span>${icon(file.type.startsWith('image/')?'camera':'paperclip')}${esc(file.name)}<button type="button" data-remove-update-file="${index}" aria-label="Remove ${esc(file.name)}">×</button></span>`).join('');root.querySelectorAll('[data-remove-update-file]').forEach(b=>b.onclick=()=>{updateFiles.splice(Number(b.dataset.removeUpdateFile),1);updateComposerState(root);});}
 function addUpdateFiles(files,root=editor){const allowed=/\.(jpg|jpeg|png|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)$/i;for(const file of files){if(!allowed.test(file.name)||file.size>5*1024*1024){$('.update-error',root).textContent=`${file.name}: choose a supported file under 5 MB.`;continue;}if(updateFiles.length>=10){$('.update-error',root).textContent='Attach up to 10 files.';break;}updateFiles.push(file);}updateComposerState(root);}
@@ -110,21 +119,22 @@ async function postUpdate(task,child=null,root=editor) {
   try {
     const assets=[];for(const file of updateFiles)assets.push(await api('uploads','POST',{list_id:task.list_id,name:file.name,bytes:await fileBase64(file)}));
     const update=await api(child?`tasks/${task.id}/subitems/${child.id}/updates`:`tasks/${task.id}/updates`,'POST',{text_body:message,assets});
-    data.updates.unshift(update);
-    if(!updateIndex.has(update.item_source_id))updateIndex.set(update.item_source_id,[]);
-    updateIndex.get(update.item_source_id).unshift(update);
-    field.value='';
+    if(!listById(task.list_id))return;
+    if(!data.updates.some(row=>row.id===update.id)){data.updates.unshift(update);rebuildUpdateIndex();}
+    if(!root.open || !root.contains(field))return;
+    if(field.value.trim()===message)field.value='';
     updateFiles=[];updateComposerState(root);
     $('.update-total',root).textContent=updatesFor(update.item_source_id,task.list_id).length;
     $('.update-list',root).innerHTML=updateCards(update.item_source_id,task.list_id);
     renderTasks();
     notify('Update posted.');
-  } catch(e) { $('.update-error',root).textContent=e.message;button.disabled=false; }
+  } catch(e) { if(root.contains(field)){$('.update-error',root).textContent=e.message;button.disabled=false;} }
 }
 function openEditor(task, defaults = {}) {
   if (!task && !editingHere()) return;
   closePopover(); if (small.open) small.close();
   updateFiles=[];
+  editorConflicts.clear();
   selected = task || null;
   const t = task || {title:'',notes:'',list_id:listById(view)?.id || firstEditableBoard()?.id,status:'todo',priority:'none',due_date:view === 'today' ? data.today : '',category:'',quantity:'',repeat:'none',checklist:[],assignee:'',...defaults};
   editChecklist = structuredClone(t.checklist);
@@ -144,17 +154,26 @@ function openEditor(task, defaults = {}) {
   $('input[name=title]',editor).focus();
 }
 function readChecklist() {
-  editChecklist = [...document.querySelectorAll('.checklist-line')].map(row => { const previous=editChecklist.find(c=>c.id===row.dataset.id)||{}; const done=$('input[type=checkbox]',row).checked; return {...previous,id:row.dataset.id,title:$('input[type=text]',row).value,done,status:done?'done':previous.status==='done'?'todo':previous.status||'todo'}; });
+  editChecklist = [...document.querySelectorAll('.checklist-line')].map(row => { const previous=editChecklist.find(c=>c.id===row.dataset.id)||{}; const done=$('input[type=checkbox]',row).checked; return {...previous,id:row.dataset.id,title:$('input[type=text]',row).value,done,...(done===previous.done?{}:{status:done?'done':'todo'})}; });
 }
 function renderChecklist() {
   $('#checklist').innerHTML = editChecklist.map((c,i) => `<div class="checklist-line" data-id="${esc(c.id)}"><input type="checkbox" aria-label="Complete subitem ${i+1}" ${c.done ? 'checked' : ''}><input type="text" value="${esc(c.title)}" aria-label="Subitem ${i+1}" maxlength="500" placeholder="A smaller step"><button type="button" class="icon-button" data-action="remove-subtask" data-index="${i}" title="Delete subitem" aria-label="Delete subitem ${i+1}">${icon('trash')}</button></div>`).join('');
 }
 async function saveTask(event) {
   event.preventDefault(); const form = event.currentTarget, button = $('button[type=submit]',form); button.disabled = true;
+  if(editorConflicts.size){button.disabled=false;$('.live-conflicts button',form)?.focus();return;}
   readChecklist();
-  const value = { ...Object.fromEntries(new FormData(form)), checklist: editChecklist.filter(c => c.title.trim()) };
-  try { let added; if (selected) await changeTask(selected,value); else { added=await api('tasks','POST',value); await refresh(); } editor.close(); if(added)revealAddedItem(added); notify(selected ? 'Item saved.' : 'Item added.'); }
-  catch (e) { $('.form-error',form).textContent = e.message; button.disabled = false; }
+  const original=selected, values={...Object.fromEntries(new FormData(form)),checklist:editChecklist.filter(c=>c.title.trim())};
+  try {
+    let added;
+    if(original){
+      const changed=Object.fromEntries(Object.entries(values).filter(([key,value])=>!sameValue(original[key]??'',value)));
+      if(Object.keys(changed).length)await changeTask(original,changed);
+    }else{added=await api('tasks','POST',values);await refresh();}
+    if(editor.contains(form))editor.close();
+    if(added)revealAddedItem(added);
+    notify(original?'Item saved.':'Item added.');
+  }catch(e){$('.form-error',form).textContent=e.status===409?'The item changed. Review your edits and save again.':e.message;button.disabled=false;}
 }
 function openListDialog() {
   small.innerHTML = `<form id="list-form"><div class="dialog-head"><h2 id="small-heading">Create a board</h2><button type="button" class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div><div class="dialog-body"><label class="field">Board name<input name="name" maxlength="80" required placeholder="e.g. Weekend projects"></label><label class="field">Color<input name="color" type="color" value="#548775"></label><div class="form-error" role="alert"></div></div><div class="dialog-footer"><div class="actions"><button type="button" class="secondary" data-action="close-small">Cancel</button><button class="primary" type="submit">Create board</button></div></div></form>`;

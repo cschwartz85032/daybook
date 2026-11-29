@@ -264,3 +264,10 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
   .share-row-controls>.sharing-check{grid-area:2/1;justify-self:start}
   .share-row-actions{grid-area:2/1;justify-self:end}
 }
+
+.live-conflicts { margin:0 24px 12px; padding:12px; border:1px solid #c3c6d4; border-radius:6px; background:#f6f7fb; font-size:14px; overflow-wrap:anywhere; }
+.live-conflicts > div + div { margin-top:10px; }
+.live-conflicts button { margin-top:6px; }
+.live-cell-conflict { outline:2px solid #b56a00; outline-offset:-2px; }
+#live-status { color:var(--muted); }
+#live-status[hidden] { display:none; }
