@@ -111,11 +111,14 @@ function memberRow(person,owner) {
     <div data-draft></div>
     <div class="form-error" role="alert"></div></form>`;
 }
-async function openSharing(board, issued) {
+async function openSharing(board, issued, previousForm) {
   closePopover();
-  const people = await api(`lists/${board.id}/members`);
-  const owner = board.role === 'owner';
   const dialog = $('#share-dialog');
+  const dismissed=()=>previousForm && (!dialog.open || !dialog.contains(previousForm));
+  if (dismissed()) return;
+  const people = await api(`lists/${board.id}/members`);
+  if (dismissed()) return;
+  const owner = board.role === 'owner';
   dialog.innerHTML = `<div class="dialog-head"><div class="share-title-group"><span class="share-board-icon">${icon('board')}</span><div><h2 id="share-title">Share board</h2><p class="automation-subtitle">${esc(board.name)}</p></div></div>
     <button type="button" class="icon-button" aria-label="Close" data-dismiss>${icon('close')}</button></div>
     <div class="dialog-body"><form id="board-invite">
@@ -141,7 +144,7 @@ async function openSharing(board, issued) {
   };
   const error = $('#board-invite .form-error',dialog);
   const refreshStatus=$('[data-refresh-status]',dialog);
-  if (refreshStatus) refreshStatus.onclick=()=>openSharing(board).catch(e=>{ error.textContent=e.message; });
+  if (refreshStatus) refreshStatus.onclick=()=>openSharing(board,undefined,invite).catch(e=>{ error.textContent=e.message; });
   $('[data-dismiss]',dialog).onclick = () => dialog.close();
   const invite = $('#board-invite',dialog);
   const mobileDelivery=$('[data-mobile-delivery]',invite);
@@ -158,8 +161,7 @@ async function openSharing(board, issued) {
     try {
       const contact = invite.elements.contact.value.trim();
       const result = await api(`lists/${board.id}/members`,'POST',{contact,role:invite.elements.role.value,sharing:!!invite.elements.sharing?.checked,sms_consent:!!invite.elements.sms_consent?.checked});
-      await openSharing(board,{contact,...result});
-      $('.invite-ready a,.invite-ready button',dialog)?.focus();
+      await openSharing(board,{contact,...result},invite);
     } catch (e) {
       error.textContent=e.message+(e.status===409 && people.some(person=>person.state==='pending')?' Use the existing row to manage or resend a pending invitation.':'');
       submit.disabled=false;
@@ -244,6 +246,7 @@ async function openSharing(board, issued) {
       } catch (e) { if (e.name!=='AbortError') prompt('Copy invitation link',url); }
     };
   }
+  if (issued) $('.invite-ready a,.invite-ready button',dialog)?.focus();
 }
 
 function openInvitation(invite) {

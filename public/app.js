@@ -21,14 +21,22 @@ const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const $ = (s, context = document) => context.querySelector(s);
 const app = $('#app'), editor = $('#editor'), small = $('#small-dialog');
-for (const dialog of [editor,small]) {
-  dialog.addEventListener('click',event=>{
-    if(dialog.dataset.updatesOpen!=='true'||event.target!==dialog)return;
-    const bounds=dialog.getBoundingClientRect();
-    if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)dialog.close();
-  });
-  dialog.addEventListener('close',()=>delete dialog.dataset.updatesOpen);
+function dialogBackdropAt(event) {
+  const dialog=event.target;
+  if (!(dialog instanceof HTMLDialogElement) || !dialog.open) return null;
+  const {left,right,top,bottom}=dialog.getBoundingClientRect();
+  return event.clientX<left || event.clientX>=right || event.clientY<top || event.clientY>=bottom ? dialog : null;
 }
+let pressedBackdrop=null;
+document.addEventListener('pointerdown',event=>{
+  pressedBackdrop=event.isPrimary && event.button===0 ? dialogBackdropAt(event) : null;
+},true);
+document.addEventListener('pointercancel',()=>{pressedBackdrop=null;},true);
+document.addEventListener('click',event=>{
+  const dialog=pressedBackdrop;
+  pressedBackdrop=null;
+  if (dialog && event.detail>0 && dialogBackdropAt(event)===dialog) dialog.close();
+},true);
 let data = { tasks: [], lists: [], today: '', timeZone: 'America/Phoenix' }, auth, view = 'all', filter = 'all', search = '', sort = 'manual', selected, pendingImport, toastTimer, editChecklist = [], updateIndex = new Map(), updateFiles=[];
 const statusNames = { todo:'To do', doing:'In progress', waiting:'Waiting', done:'Done' };
 const repeatNames = { none:'Does not repeat', daily:'Every day', weekdays:'Every weekday', weekly:'Every week', monthly:'Every month' };
@@ -83,8 +91,12 @@ function renderUpdatesSection(task,key=updateKeyFor(task)) {
 function updateComposerState(root=editor){const field=$('#update-text',root),button=$('[data-action=post-update]',root);if(!field||!button)return;button.disabled=!field.value.trim()&&!updateFiles.length;$('.update-pending-assets',root).innerHTML=updateFiles.map((file,index)=>`<span>${icon(file.type.startsWith('image/')?'camera':'paperclip')}${esc(file.name)}<button type="button" data-remove-update-file="${index}" aria-label="Remove ${esc(file.name)}">×</button></span>`).join('');root.querySelectorAll('[data-remove-update-file]').forEach(b=>b.onclick=()=>{updateFiles.splice(Number(b.dataset.removeUpdateFile),1);updateComposerState(root);});}
 function addUpdateFiles(files,root=editor){const allowed=/\.(jpg|jpeg|png|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)$/i;for(const file of files){if(!allowed.test(file.name)||file.size>5*1024*1024){$('.update-error',root).textContent=`${file.name}: choose a supported file under 5 MB.`;continue;}if(updateFiles.length>=10){$('.update-error',root).textContent='Attach up to 10 files.';break;}updateFiles.push(file);}updateComposerState(root);}
 async function takeUpdatePhoto(root=editor){
-  if(!navigator.mediaDevices?.getUserMedia){$('#update-photo-input',root).click();return;}
-  let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});}catch{$('#update-photo-input',root).click();return;}
+  const photoInput=$('#update-photo-input',root);
+  if(!navigator.mediaDevices?.getUserMedia){photoInput.click();return;}
+  let stream;
+  try {stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});}
+  catch {if(root.open && root.contains(photoInput))photoInput.click();return;}
+  if(!root.open || !root.contains(photoInput)){stream.getTracks().forEach(track=>track.stop());return;}
   const camera=document.createElement('dialog');camera.className='camera-dialog';camera.innerHTML=`<div class="dialog-head"><h2>Take a photo</h2><button type="button" class="icon-button" id="close-camera" aria-label="Close camera">${icon('close')}</button></div><div class="dialog-body"><video id="update-camera-preview" autoplay playsinline style="width:100%;max-height:55vh;background:#111"></video><p class="hint">Position the photo, then capture it.</p><button type="button" class="primary" id="capture-update-photo">${icon('camera')} Capture photo</button></div>`;document.body.append(camera);
   const stop=()=>camera.close();camera.onclose=()=>{stream.getTracks().forEach(track=>track.stop());camera.remove();};camera.showModal();$('#update-camera-preview',camera).srcObject=stream;$('#close-camera',camera).onclick=stop;
   $('#capture-update-photo',camera).onclick=()=>{const video=$('#update-camera-preview',camera),canvas=document.createElement('canvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d').drawImage(video,0,0);canvas.toBlob(blob=>{if(blob)addUpdateFiles([new File([blob],`photo-${Date.now()}.jpg`,{type:'image/jpeg'})],root);stop();},'image/jpeg',.88);};
@@ -112,7 +124,6 @@ async function postUpdate(task,child=null,root=editor) {
 function openEditor(task, defaults = {}) {
   if (!task && !editingHere()) return;
   closePopover(); if (small.open) small.close();
-  delete editor.dataset.updatesOpen;
   updateFiles=[];
   selected = task || null;
   const t = task || {title:'',notes:'',list_id:listById(view)?.id || firstEditableBoard()?.id,status:'todo',priority:'none',due_date:view === 'today' ? data.today : '',category:'',quantity:'',repeat:'none',checklist:[],assignee:'',...defaults};
