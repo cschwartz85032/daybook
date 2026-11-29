@@ -1,6 +1,7 @@
 import { boardAccess } from './lib/sharing.mjs';
 import { twilioProvider } from './lib/twilio/provider.mjs';
 import { invitationSms, mobileAccount, smsCallbackPath, smsConsentNotice, smsDisclosure } from './lib/invitation-sms.mjs';
+import { invitationEmails, sesMailer } from './lib/invitation-email.mjs';
 import { contactAddress } from './lib/contact.mjs';
 import { issueSetupCode, pendingInvitation, verifySetupCode } from './lib/enrollment.mjs';
 import http from 'node:http';
@@ -20,6 +21,7 @@ export function createApp(options = {}) {
   if (publicUrl.search || publicUrl.hash || publicUrl.username || publicUrl.password) throw new Error('PUBLIC_URL must contain only an origin and optional path.');
   const base = publicUrl.pathname.replace(/\/$/, '');
   const smsProvider = options.smsProvider === undefined ? twilioProvider() : options.smsProvider;
+  const mailer = options.mailer === undefined ? sesMailer() : options.mailer;
   const dbPath=options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite');
   const store = openStore(dbPath, options.timeZone || process.env.APP_TIMEZONE || 'America/Phoenix');
   const programDir=resolve(dirname(dbPath),'sms-program');
@@ -31,6 +33,7 @@ export function createApp(options = {}) {
   const operator=existsSync(operatorFile)?readFileSync(operatorFile,'utf8').trim():'';
   if (operator.length>80 || /[\x00-\x1f\x7f]/.test(operator)) throw new Error('SMS operator must be a single line of up to 80 characters.');
   const texts = invitationSms(store,smsProvider,publicUrl,disclosure,operator);
+  const emails = invitationEmails(store,mailer,publicUrl);
   const assetRoot = existsSync(resolve(root, 'monday-assets')) ? resolve(root, 'monday-assets') : resolve(dirname(options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite')), 'monday-assets');
   const uploadRoot = resolve(dirname(options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite')), 'upload-assets');
   mkdirSync(uploadRoot,{recursive:true,mode:0o700});
@@ -243,23 +246,27 @@ export function createApp(options = {}) {
       if (method==='POST' && codeRoute) {
         access.board(codeRoute[1],'owner');
         const pending=pendingInvitation(store,codeRoute[2]);
+        if (mailer && pending?.list_id===codeRoute[1] && contactAddress(pending.username)?.kind==='email') throw new InputError('Use Resend to email a setup code to this recipient.',409);
         if (pending?.list_id===codeRoute[1] && mobileAccount(pending.username) &&
             (serverSmsOnly || (smsProvider && !texts.latest(pending.id)?.manual_setup))) throw new InputError('Use Daybook text delivery for this invitation.',409);
         send(res,200,issueSetupCode(store,codeRoute[1],codeRoute[2])); return;
       }
-      const textRoute=path.match(/^\/api\/lists\/([a-z0-9-]+)\/members\/([a-z0-9-]+)\/text$/i);
-      if (method==='POST' && textRoute) {
-        const [,boardId,id]=textRoute;
+      const deliveryRoute=path.match(/^\/api\/lists\/([a-z0-9-]+)\/members\/([a-z0-9-]+)\/(text|email)$/i);
+      if (method==='POST' && deliveryRoute) {
+        const [,boardId,id,channel]=deliveryRoute;
         const allowed=access.board(boardId,'share');
         const pending=pendingInvitation(store,id);
         if (pending?.list_id!==boardId || (!access.owner && (pending.invited_by!==auth.user_id || (pending.role==='edit' && allowed.role!=='edit')))) throw new InputError('Invitation unavailable.',404);
-        send(res,200,await texts.send(boardId,id,auth,input.sms_consent)); return;
+        if (channel==='email') send(res,200,{email:await emails.send(boardId,id)});
+        else send(res,200,await texts.send(boardId,id,auth,input.sms_consent));
+        return;
       }
       const members = path.match(/^\/api\/lists\/([a-z0-9-]+)\/members(?:\/([a-z0-9-]+))?$/i);
       if (members) {
         const [,id,member] = members;
         if (!member && method === 'GET') {
           const people=access.people(id).map(person=>{
+            if (mailer && person.state==='pending' && contactAddress(person.username)?.kind==='email') return {...person,email:emails.latest(person.id)};
             if (person.state==='pending' && mobileAccount(person.username)) {
               const sms=texts.latest(person.id);
               if (sms || smsProvider) return {...person,sms:sms || {state:'unsent'}};
@@ -271,7 +278,8 @@ export function createApp(options = {}) {
         if (!member && method === 'POST') {
           const result=access.invite(id,input,Boolean(smsProvider));
           const pending=pendingInvitation(store,result.id);
-          if (smsProvider && mobileAccount(pending?.username)) {
+          if (mailer && contactAddress(pending?.username)?.kind==='email') result.email=await emails.send(id,result.id);
+          else if (smsProvider && mobileAccount(pending?.username)) {
             try { result.sms=await texts.send(id,result.id,auth,input.sms_consent); }
             catch (error) {
               if (error.status!==429) throw error;

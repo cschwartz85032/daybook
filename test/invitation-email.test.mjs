@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createApp} from '../server.mjs';
+import {setAccount} from '../scripts/account.mjs';
+import {verifySetupCode} from '../lib/enrollment.mjs';
+
+test('Invite and Resend submit email server-side for owners and authorized inviters',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'daybook-email-')),dbPath=join(dir,'test.sqlite');
+  const password='A Daybook test password';
+  await setAccount(dbPath,'owner',password);
+  await setAccount(dbPath,'sam@example.test',password,{member:true});
+  const messages=[];
+  let submit;
+  const origin='http://example.test', app=createApp({dbPath,publicUrl:origin+'/daybook',smsProvider:null,
+    mailer:{async send(message) {messages.push(message);await submit?.();}}});
+  await new Promise(done=>app.server.listen(0,'127.0.0.1',done));
+  t.after(async()=>{await new Promise(done=>app.server.close(done));app.store.db.close();rmSync(dir,{recursive:true,force:true});});
+  const base='http://127.0.0.1:'+app.server.address().port+'/daybook/api/';
+  const request=(path,body,auth={},method='POST')=>fetch(base+path,{method,headers:{Origin:origin,'Content-Type':'application/json',...auth},body:JSON.stringify(body)});
+  async function login(username) {
+    const r=await request('login',{username,password});
+    return {Cookie:r.headers.get('set-cookie').split(';')[0],'X-CSRF-Token':(await r.json()).csrf};
+  }
+  const owner=await login('owner'), sam=await login('sam@example.test');
+  const [board,other]=app.store.snapshot().lists;
+  const members='lists/'+board.id+'/members';
+  const samInvite=await (await request(members,{contact:'sam@example.test',sharing:true},owner)).json();
+  assert.equal(samInvite.email,'accepted');
+  assert.equal(messages.length,1);
+  assert.ok(messages[0].body.includes('/daybook/?board='+board.id+'&invite='+samInvite.id));
+  assert.doesNotMatch(messages[0].body,/setup code/i);
+  await request('invitations/'+samInvite.id+'/accept',{},sam);
+  assert.equal((await request(members+'/'+samInvite.id+'/email',{},owner)).status,404);
+  const address='new@example.test';
+  const created=await (await request(members,{contact:address},sam)).json();
+  assert.equal(created.email,'accepted');
+  assert.equal(created.setup,undefined);
+  assert.equal(messages[1].to,address);
+  const code=body=>body.match(/setup code ([A-F0-9-]+)/)[1];
+  const original=code(messages[1].body);
+  const path=members+'/'+created.id;
+  assert.equal((await request(path+'/setup-code',{},owner)).status,409);
+  assert.equal((await request('lists/'+other.id+'/members/'+created.id+'/email',{},owner)).status,404);
+  submit=()=>{throw Object.assign(new Error('rejected'),{$metadata:{httpStatusCode:400}});};
+  assert.equal((await (await request(path+'/email',{},sam)).json()).email,'failed');
+  assert.ok(verifySetupCode(app.store,created.id,address,original));
+  let release,started;
+  const inFlight=new Promise(resolve=>{started=resolve;});
+  submit=()=>new Promise(resolve=>{release=resolve;started();});
+  const sending=request(path+'/email',{to:'ignored@example.test'},owner);
+  await inFlight;
+  assert.equal((await (await request(path+'/email',{},sam)).json()).email,'sending');
+  release();
+  assert.equal((await (await sending).json()).email,'accepted');
+  assert.equal(messages.length,4);
+  assert.equal(messages[3].to,address);
+  assert.throws(()=>verifySetupCode(app.store,created.id,address,original));
+  assert.ok(verifySetupCode(app.store,created.id,address,code(messages[3].body)));
+  assert.equal((await (await request(members,undefined,sam,'GET')).json())[0].email,'accepted');
+  await request(path,{remove:true},owner,'PATCH');
+  assert.equal((await request(path+'/email',{},sam)).status,404);
+  assert.equal(messages.length,4);
+});
