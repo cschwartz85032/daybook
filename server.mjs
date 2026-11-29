@@ -1,4 +1,5 @@
 import { boardAccess } from './lib/sharing.mjs';
+import { installLiveJournal,liveUpdates } from './lib/live.mjs';
 import { twilioProvider } from './lib/twilio/provider.mjs';
 import { invitationSms, mobileAccount, smsCallbackPath, smsConsentNotice, smsDisclosure } from './lib/invitation-sms.mjs';
 import { invitationEmails, sesMailer } from './lib/invitation-email.mjs';
@@ -24,6 +25,8 @@ export function createApp(options = {}) {
   const mailer = options.mailer === undefined ? sesMailer() : options.mailer;
   const dbPath=options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite');
   const store = openStore(dbPath, options.timeZone || process.env.APP_TIMEZONE || 'America/Phoenix');
+  store.transaction(()=>installLiveJournal(store.db));
+  const live=liveUpdates(store,session);
   const programDir=resolve(dirname(dbPath),'sms-program');
   const programPages=['terms','privacy','invitations'];
   const hasProgram=programPages.every(page=>existsSync(resolve(programDir,page+'.html')));
@@ -50,7 +53,7 @@ export function createApp(options = {}) {
   const uploadTypes={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',txt:'text/plain',csv:'text/csv'};
   const cookieName = 'daybook_session';
   const cookie = (value, maxAge) => `${cookieName}=${value}; Path=${base || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${publicUrl.protocol === 'https:' ? '; Secure' : ''}`;
-  const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/sharing.js',['sharing.js','text/javascript; charset=utf-8']], ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']], ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]].map(([url, [file, type]]) => [url, { body: readFileSync(resolve(root, 'public', file)), type }]));
+  const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/sharing.js',['sharing.js','text/javascript; charset=utf-8']], ['/live.js',['live.js','text/javascript; charset=utf-8']], ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']], ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]].map(([url, [file, type]]) => [url, { body: readFileSync(resolve(root, 'public', file)), type }]));
   const maxBody = 8 * 1024 * 1024;
   if (hasProgram) {
     for (const page of programPages) staticFiles.set('/sms/'+page,{body:readFileSync(resolve(programDir,page+'.html')),type:'text/html; charset=utf-8'});
@@ -201,6 +204,10 @@ export function createApp(options = {}) {
       if (!auth) throw new InputError('Please sign in.', 401);
       if (method !== 'GET' && req.headers['x-csrf-token'] !== auth.csrf) throw new InputError('Your session changed. Refresh and try again.', 403);
       const access = boardAccess(store, auth.user_id);
+      if (method==='GET' && path==='/api/live') {live.subscribe(req,res,auth.user_id,url);return;}
+      if (method==='GET' && path==='/api/live/check') {
+        send(res,200,live.changes(auth.user_id,Number(url.searchParams.get('since')),url.searchParams.get('scope')));return;
+      }
       // Finish reading request data before checking the current board membership.
       const input = method === 'GET' || path === '/api/logout' ? {} : await body(req);
       const assetMatch=path.match(/^\/api\/assets\/([0-9]+|local-[a-f0-9-]{36})\.([a-z0-9]{1,8})$/);
@@ -230,7 +237,7 @@ export function createApp(options = {}) {
       if (path === '/api/logout' && method === 'POST') { store.run('DELETE FROM sessions WHERE token_hash=?', auth.token_hash); send(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); return; }
       if (path === '/api/data' && method === 'GET') {
         if (access.workspaceOwner) store.runScheduledAutomations();
-        send(res,200,{...access.snapshot(false),sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
+        send(res,200,{...live.snapshot(auth.user_id),live_session:auth.csrf,sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
           sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure}); return;
       }
       if (path === '/api/preferences/last-board' && method === 'PATCH') {
@@ -366,12 +373,12 @@ export function createApp(options = {}) {
     }
   });
   server.requestTimeout = 30000; server.headersTimeout = 15000; server.keepAliveTimeout = 5000;
-  return { server, store, publicUrl, port, purgeExpiredTrash };
+  return { server, store, publicUrl, port, purgeExpiredTrash, closeLive:live.close };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const app = createApp();
   app.server.listen(app.port, process.env.HOST || '127.0.0.1', () => console.log(`Daybook listening at ${app.publicUrl.href}`));
   const automationTimer=setInterval(()=>{try{app.store.runScheduledAutomations();app.purgeExpiredTrash();}catch(error){console.error('Scheduled maintenance failed:',error.message);}},60*60*1000);
   automationTimer.unref();
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.server.close(() => { app.store.db.close(); process.exit(0); }));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {app.closeLive();app.server.close(() => { app.store.db.close(); process.exit(0); });});
 }
