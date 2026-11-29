@@ -58,6 +58,12 @@ curl -fsS http://127.0.0.1:8098/healthz
 
 The account command creates the workspace owner account. Running it again changes the credentials and signs out the owner’s existing sessions. There is no default production password. The base Compose file binds Daybook only to the server's loopback address and keeps SQLite and backup files in named volumes.
 
+## Public signup
+
+Select **Create an account** on the sign-in screen, or open the site with `?signup`. Use an email address or mobile number. Enter the six-digit verification code and choose a password of at least 14 characters. Codes expire after ten minutes. A new member can name a private board, preview its columns, or skip customization. Board invitations for the same contact stay available to accept after signup.
+
+Email codes use the same SES sender as invitation emails. For signup texts, configure a Twilio Verify service named Daybook with six-digit codes and set `DAYBOOK_TWILIO_VERIFY_SERVICE_SID`. The Verify client uses `DAYBOOK_TWILIO_ACCOUNT_SID` and `DAYBOOK_TWILIO_AUTH_TOKEN`, or dedicated `DAYBOOK_TWILIO_VERIFY_ACCOUNT_SID` and `DAYBOOK_TWILIO_VERIFY_AUTH_TOKEN` settings. Recreate the container after updating the environment.
+
 ## Share a board
 
 Open a board and select **Share**. Enter an email address or mobile number, choose **View** or **Edit**, and select **Invite**. Daybook creates a pending account for a new contact and reuses that account on subsequent invitations. Ten-digit mobile numbers default to +1. Include the country code for other numbers. Existing Daybook usernames also work.
@@ -124,7 +130,7 @@ npm start
 
 The development server binds to `127.0.0.1:8098`. `npm test` runs the persistence, import, automation, and authentication tests; `npm run check` checks the JavaScript syntax. Node's built-in SQLite module may print an experimental warning on some Node 24 releases.
 
-With Playwright and Chrome installed, run `node --test test/browser/*.test.mjs` to check shared item creation and person colors across signed-in browsers.
+With Playwright and Chrome installed, run `node --test test/browser/*.test.mjs` to check public signup, board setup, shared item creation, and person colors in Chrome.
 
 ## Scope
 

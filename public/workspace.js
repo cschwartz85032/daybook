@@ -201,7 +201,20 @@ function revealAddedItem(task){
   if(collapsedGroups.has(key)||index>=limit){collapsedGroups.delete(key);groupLimits.set(key,Math.max(limit,index+1));renderTasks();}
   document.querySelector(`.item-row[data-id="${task.id}"]`)?.scrollIntoView({block:'nearest'});
 }
-function shownColumns(listId){return [...Object.keys(columns),...customColumnsFor(listId).map(column=>column.id)].filter(k=>!hiddenColumns.has(k));}
+function boardHiddenColumns(listId) {
+  const defaults=listById(listId)?.hidden_defaults;
+  if (!defaults) return hiddenColumns;
+  try {
+    return new Set(JSON.parse(localStorage.getItem('daybook-columns:'+auth.username+':'+listId) || defaults));
+  } catch { return new Set(JSON.parse(defaults)); }
+}
+function setColumnVisibility(listId,key,visible) {
+  const hidden=boardHiddenColumns(listId);
+  if (visible) hidden.delete(key); else hidden.add(key);
+  if (hidden===hiddenColumns) rememberPreferences();
+  else { try { localStorage.setItem('daybook-columns:'+auth.username+':'+listId,JSON.stringify([...hidden])); } catch {} }
+}
+function shownColumns(listId){const hidden=boardHiddenColumns(listId);return [...Object.keys(columns),...customColumnsFor(listId).map(column=>column.id)].filter(k=>!hidden.has(k));}
 function statusBar(tasks){return `<div class="status-summary" aria-label="${tasks.filter(t=>t.status==='done').length} of ${tasks.length} items done">${[...new Set(tasks.map(t=>t.status))].map(id=>{const matching=tasks.filter(t=>t.status===id),n=matching.length;return `<span style="width:${n/tasks.length*100}%;background:${statusColorFor(matching[0].list_id,id)}" title="${esc(statusLabelFor(matching[0].list_id,id))}: ${n}"></span>`;}).join('')}</div>`;}
 function groupTable(g,index) {
   const collapsed=collapsedGroups.has(view+'|'+g.key)&&!(search||statusFilter||priorityFilter||personFilter), cols=shownColumns(g.defaults.list_id), fixedWidth=cols.reduce((n,k)=>n+(({person:90,status:142,date:140,priority:130,reactions:150,board:140,quantity:100,repeat:145})[k]??140),74);
@@ -683,7 +696,7 @@ document.addEventListener('click',async event=>{
     else if(a==='column-rename'){const listId=b.dataset.listId,key=b.dataset.column;closePopover();document.querySelector(`.board-table thead .editable-column[data-list-id="${listId}"][data-column="${key}"]`)?.click();}
     else if(a==='column-type-menu'){const listId=b.dataset.listId,key=b.dataset.column,current=customColumnsFor(listId).find(column=>column.id===key);showPopover(b,`<div class="menu-label">Change ${esc(current.name)} type</div>`+Object.entries({text:'Text',number:'Numbers',date:'Date',status:'Status'}).map(([type,name])=>menuItem('column-change-type',name+(current.type===type?' ✓':''),type==='date'?'calendar':type==='status'?'flag':'notes',`data-list-id="${listId}" data-column="${key}" data-type="${type}"`)).join(''));}
     else if(a==='column-change-type'){const list=listById(b.dataset.listId),columns=customColumnsFor(list.id),current=columns.find(column=>column.id===b.dataset.column);closePopover();if(current.type!==b.dataset.type){await api(`lists/${list.id}`,'PATCH',{version:list.version,custom_columns:columns.map(column=>column.id===current.id?{...column,type:b.dataset.type}:column)});await refresh();notify('Column type updated.');}}
-    else if(a==='column-hide'){hiddenColumns.add(b.dataset.column);rememberPreferences();closePopover();renderTasks();notify('Column hidden. Use Hide to show it again.');}
+    else if(a==='column-hide'){setColumnVisibility(b.dataset.listId,b.dataset.column,false);closePopover();renderTasks();notify('Column hidden. Use Hide to show it again.');}
     else if(a==='column-delete'){const list=listById(b.dataset.listId),column=customColumnsFor(list.id).find(c=>c.id===b.dataset.column);if(!column)return;closePopover();const values=data.tasks.filter(task=>task.list_id===list.id&&task.custom_values?.[column.id]).length;small.innerHTML=`<div class="dialog-head"><h2 id="small-heading">Delete column?</h2><button class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div><div class="dialog-body"><p>Move <strong>${esc(column.name)}</strong>${values?` and its saved values for ${values} ${values===1?'item':'items'}`:''} to Trash? You can restore the column for 30 days.</p><div class="form-error" role="alert"></div></div><div class="dialog-footer"><button class="secondary" data-action="close-small">Cancel</button><button class="primary delete-confirm" data-action="column-delete-confirm" data-list-id="${list.id}" data-column="${column.id}">Delete column</button></div>`;small.showModal();}
     else if(a==='column-delete-confirm'){const list=listById(b.dataset.listId),key=b.dataset.column;b.disabled=true;try{await api(`lists/${list.id}`,'PATCH',{version:list.version,custom_columns:customColumnsFor(list.id).filter(column=>column.id!==key)});hiddenColumns.delete(key);rememberPreferences();small.close();await refresh();const entry=data.board_trash.find(row=>row.list_id===list.id && !row.parent_id && row.object_id===key);notify('Column moved to Trash.',entry?()=>restoreEntries([entry.id]):undefined);}catch(error){$('.form-error',small).textContent=error.message;b.disabled=false;}}
     else if(a==='edit-status-labels'){openStatusEditor(b.dataset.listId||popTask?.list_id||view);}
@@ -764,7 +777,7 @@ document.addEventListener('click',async event=>{
     else if(a==='set-group'){groupBy=b.dataset.value;layout='table';closePopover();render();}
     else if(a==='add-column-menu'){showPopover(b,'<div class="menu-label">Add a column</div>'+Object.entries({text:'Text',number:'Numbers',date:'Date',status:'Status',reactions:'Reactions'}).filter(([type])=>type!=='reactions'||!customColumnsFor(b.dataset.listId).some(c=>c.type==='reactions')).map(([type,name])=>menuItem('add-column-type',name,type==='reactions'?'react':type==='date'?'calendar':type==='status'?'flag':'notes',`data-list-id="${b.dataset.listId}" data-type="${type}"`)).join('')+'<hr>'+menuItem('hide-menu','Show or hide columns','eye',`data-list-id="${b.dataset.listId}"`));}
     else if(a==='add-column-type')openAddColumn(b.dataset.listId,b.dataset.type);
-    else if(a==='hide-menu'){const listId=b.dataset.listId||automationBoardInView();showPopover(b,'<div class="menu-label">Visible columns</div>'+[...Object.entries(columns),...customColumnsFor(listId).map(c=>[c.id,c.name])].map(([id,name])=>`<label class="column-option"><input type="checkbox" data-column="${id}" ${hiddenColumns.has(id)?'':'checked'}>${esc(name)}</label>`).join(''));document.querySelectorAll('#popover input[data-column]').forEach(c=>c.onchange=()=>{c.checked?hiddenColumns.delete(c.dataset.column):hiddenColumns.add(c.dataset.column);rememberPreferences();renderTasks();});}
+    else if(a==='hide-menu'){const listId=b.dataset.listId||automationBoardInView();showPopover(b,'<div class="menu-label">Visible columns</div>'+[...Object.entries(columns),...customColumnsFor(listId).map(c=>[c.id,c.name])].map(([id,name])=>`<label class="column-option"><input type="checkbox" data-column="${id}" ${boardHiddenColumns(listId).has(id)?'':'checked'}>${esc(name)}</label>`).join(''));document.querySelectorAll('#popover input[data-column]').forEach(c=>c.onchange=()=>{setColumnVisibility(listId,c.dataset.column,c.checked);renderTasks();});}
     else if(a==='clear-filters'){statusFilter='';priorityFilter='';personFilter='';search='';closePopover();render();}
     else if(a==='clear-selection'){selectedIds.clear();renderTasks();}
     else if(a==='clear-subitem-selection'){selectedSubitems.clear();renderTasks();}
@@ -804,7 +817,7 @@ document.addEventListener('contextmenu',event=>{
   event.preventDefault();popTask=task;popSubIndex=row.classList.contains('subitem-row')?Number(row.dataset.subindex):-1;
   showPopover({getBoundingClientRect:()=>({left:event.clientX,bottom:event.clientY})},popSubIndex>=0?subitemContextMenu():itemContextMenu());
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||!app.querySelector('.main')||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
 window.addEventListener('resize',()=>{
   if(popAnchor?.isConnected && $('#popover daybook-emoji-picker'))positionPopover(popAnchor,$('#popover'));
   else closePopover();
