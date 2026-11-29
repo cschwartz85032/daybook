@@ -77,14 +77,20 @@ function textStatus(sms) {
     failed:'Text failed.',canceled:'Text canceled.',limited:'Text paused.',unknown:'Delivery unconfirmed. Check the status before resending.'};
   return [labels[sms.state],sms.reason].filter(Boolean).join(' ');
 }
+function emailStatus(state) {
+  return {unsent:'Email has not been sent.',sending:'Submitting invitation email…',accepted:'Invitation email sent.',
+    failed:'Email could not be sent. Use Resend to try again.',unknown:'Email submission unconfirmed. Use Resend if needed.'}[state];
+}
 function memberRow(person,owner) {
   const pending=person.state==='pending';
   const permission=person.role==='edit'?'Edit':'View';
   const phone=isMobileContact(person.username);
   const serverText=phone && (data.sms_enabled || data.server_sms_only);
+  const serverEmail=Boolean(person.email);
   const paused=pending && serverText && !data.sms_enabled;
   const contact=phone || person.username.includes('@');
-  const ownerNeeded=pending && !serverText && contact && person.needs_setup && !owner;
+  const ownerNeeded=pending && !serverText && !serverEmail && contact && person.needs_setup && !owner;
+  const delivery=serverText?'text':serverEmail?'email':'draft';
   const removeLabel=pending?'Cancel invitation':'Remove access';
   return `<form class="share-person" data-member="${esc(person.id)}" aria-label="Manage ${esc(person.username)}">
     <div class="share-person-line"><div class="share-person-name">
@@ -94,13 +100,14 @@ function memberRow(person,owner) {
       <div class="share-row-controls">
         ${owner?roleChoices(person.role,true,'Permission for '+person.username)+sharingCheckbox(person.sharing):`<span class="share-role">${permission}</span>`}
         <div class="share-row-actions">
-          ${pending && contact?`<button class="text-button" type="button" data-resend="${serverText?'text':'draft'}" ${serverText || ownerNeeded?'disabled':''}>${icon('repeat')}Resend</button>`:''}
+          ${pending && contact?`<button class="text-button" type="button" data-resend="${delivery}" ${serverText || ownerNeeded?'disabled':''}>${icon('repeat')}Resend</button>`:''}
           ${pending?deliveryButtons(person.id,true):''}
           ${owner?`<button class="icon-button danger" type="button" data-remove aria-label="${removeLabel}" title="${removeLabel}">${icon('trash')}</button>`:''}
         </div>
       </div></div>
     ${person.sms || paused?`<p class="share-status" data-text-status role="status">${esc([person.sms && textStatus(person.sms),paused && 'SMS is waiting for sender registration.'].filter(Boolean).join(' '))}</p>`:''}
     ${pending && phone && data.sms_enabled?smsConfirmation():''}
+    ${serverEmail?`<p class="share-status" data-email-status role="status">${esc(emailStatus(person.email))}</p>`:''}
     ${ownerNeeded?'<p class="share-status">The board owner can resend this first-time setup invitation.</p>':''}
     <div data-draft></div>
     <div class="form-error" role="alert"></div></form>`;
@@ -118,8 +125,8 @@ async function openSharing(board, issued) {
       <div data-mobile-delivery hidden>${data.sms_enabled?smsConfirmation():data.server_sms_only?'<p class="share-status">Text delivery is awaiting sender registration. You can save this invitation and send the text when delivery becomes available.</p>':''}</div>
       <div class="share-invite-actions">${owner?sharingCheckbox(false):''}<button class="primary" type="submit">${icon('plus')}Invite</button></div>
       <div class="form-error" role="alert"></div></form>
-    ${issued?`<section class="invite-ready" data-issued="${esc(issued.id)}" role="status"><strong>Invitation ready for ${esc(issued.contact)}</strong>
-      ${issued.sms?`<p>${esc(textStatus(issued.sms))}</p>`:issued.setup?setupDelivery(board,issued.id,issued.setup):issued.needs_setup?'<p>The board owner can send the setup code from People with access.</p>':''}
+    ${issued?`<section class="invite-ready" data-issued="${esc(issued.id)}" role="status"><strong>Invitation for ${esc(issued.contact)}</strong>
+      ${issued.email?`<p>${esc(emailStatus(issued.email))}</p>`:issued.sms?`<p>${esc(textStatus(issued.sms))}</p>`:issued.setup?setupDelivery(board,issued.id,issued.setup):issued.needs_setup?'<p>The board owner can send the setup code from People with access.</p>':''}
       ${deliveryButtons(issued.id)}</section>`:''}
     ${owner || people.length?`<section class="share-people"><div class="automation-section-head"><h3>${owner?'People with access':'Your pending invitations'}</h3>
       ${data.sms_enabled && people.some(person=>person.sms)?'<button class="quiet-link" type="button" data-refresh-status>Refresh text status</button>':''}</div>
@@ -175,6 +182,9 @@ async function openSharing(board, issued) {
         if (resend.dataset.resend==='text') {
           const status=await api(path+'/text','POST',{sms_consent:consent.checked});
           $('[data-text-status]',form).textContent=textStatus(status);
+        } else if (resend.dataset.resend==='email') {
+          const {email}=await api(path+'/email','POST',{});
+          $('[data-email-status]',form).textContent=emailStatus(email);
         } else {
           const setup=person.needs_setup?await api(path+'/setup-code','POST',{}):null;
           const draft=invitationDraft(board,person.id,person.username,setup?.code);

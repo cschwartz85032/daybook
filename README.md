@@ -63,7 +63,9 @@ When Twilio is configured, selecting **Invite** sends a mobile recipient a text 
 
 Under **People with access**, the owner can select **View** or **Edit**, toggle **Sharing Allowed**, cancel a pending invitation, or remove a member. Each change takes effect immediately.
 
-Select **Resend** on a pending invitation to reuse its board link. For email, this opens an addressed draft in your mail app. The owner can resend a first-time setup email with a fresh code. Mobile resends use the configured Twilio sender after the recipient agrees to another text. Installations configured for server-only texting show when delivery is awaiting registration. Installations that allow manual mobile delivery can open a text draft. **Share invitation** and **Copy link** are available beside pending invitations. Accepted boards appear under **Shared with me**.
+With Amazon SES configured, **Invite** sends the email immediately. New members receive their board link and a 30-minute setup code together. Existing members receive the link to sign in and accept. The owner or original inviter can select **Resend** on a pending invitation to email the same link with a fresh code when needed. Daybook shows the submission result in the recipient’s row. Set `DAYBOOK_EMAIL_FROM` to an address verified for sending in `DAYBOOK_SES_REGION` and give the application role `ses:SendEmail` permission. Sending to new recipients requires SES production access in that region.
+
+Mobile resends use the configured Twilio sender after the recipient agrees to another text. Installations configured for server-only texting show when delivery is awaiting registration. Self-hosted installations without a mail sender can still open an email draft, and those that allow manual mobile delivery can open a text draft. **Share invitation** and **Copy link** are available beside pending invitations. Accepted boards appear under **Shared with me**.
 
 Accounts may also be provisioned or reset from the installation directory:
 
