@@ -3,9 +3,8 @@ const firstEditableBoard = () => data.lists.find(b => !b.deleted_at && editableB
 const editingHere = () => listById(view) ? editableBoard(view) : Boolean(firstEditableBoard());
 
 function applyBoardPermissions() {
-  if (data.workspace_owner) return;
   const hide = (root, selectors) => root.querySelectorAll(selectors).forEach(el => { el.hidden=true; });
-  hide(app,'[data-action="import"],[data-action="add-list"]');
+  if (!data.workspace_owner) hide(app,'[data-action="import"]');
   const readOnly = !editingHere();
   if (readOnly) hide(app,'.split-button,[data-action="new"],[data-action="add-group"],.kanban-add');
   for (const button of app.querySelectorAll('[data-action="calendar-add"]')) button.disabled=readOnly;
