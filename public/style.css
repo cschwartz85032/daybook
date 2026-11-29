@@ -134,7 +134,7 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .group-drag-handle svg{width:17px;height:17px;fill:currentColor;stroke:none}
 .group-more{width:24px;height:25px;flex:none;opacity:0;pointer-events:none;color:#676879}
 .group-more svg{width:17px;height:17px}
-.board-group:hover .group-drag-handle,.group-heading:focus-within .group-drag-handle,.group-heading:hover .group-more,.group-heading:focus-within .group-more{opacity:1;pointer-events:auto}
+.board-group:hover .group-drag-handle,.group-heading:focus-within .group-drag-handle,.board-group:hover .group-more,.group-heading:focus-within .group-more{opacity:1;pointer-events:auto}
 .group-dragging{opacity:.55}
 .board-group.group-drop-before::before,.board-group.group-drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:#0073ea;border-radius:2px;z-index:2;pointer-events:none}
 .board-group.group-drop-before::before{top:-13px}
@@ -206,6 +206,8 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .automation-advanced p{font-size:11px;color:#858693;margin:0 0 10px}
 @media(max-width:650px){.automation-recipe-grid,.automation-config{grid-template-columns:1fr}.automation-recipe-choice{min-height:auto}}
 #share-dialog{width:720px;overflow:hidden}
+.menu-item[data-action="group-delete"]{color:#bc2941}
+.delete-group-button{background:#bd2942}.delete-group-button:hover{background:#9b2035}
 #share-dialog[open]{display:flex;flex-direction:column}
 #share-dialog .field{margin:0}
 .share-title-group,.share-invite-actions,.share-row-controls,.share-person-name,.invite-delivery{display:flex;align-items:center;gap:10px}

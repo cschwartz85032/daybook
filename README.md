@@ -6,6 +6,7 @@ Daybook is a self-hosted board workspace for projects, routines, and everyday ta
 
 - Main Table, Kanban, and Calendar views for boards and items.
 - Colored groups and status labels; inline editing; drag-to-reorder groups and items, including moves between groups; board and group menus.
+- Owners and editors can choose **Delete group** from a group’s menu. The group and its items move to **Trash**, where **Restore group** brings them back together for 30 days.
 - Board-specific Text, Numbers, Date, and Status columns with editable item values, header menus, and saved column settings.
 - Subitems with their own status, assignee, date, updates, and attachments.
 - Item and subitem updates with photos and documents (5 MB per file).
