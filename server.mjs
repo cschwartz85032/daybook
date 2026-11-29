@@ -242,6 +242,11 @@ export function createApp(options = {}) {
       if (path === '/api/export' && method === 'GET') {
         send(res,200,access.snapshot(true),{'Content-Disposition':`attachment; filename="daybook-${new Date().toISOString().slice(0,10)}.json"`}); return;
       }
+      const trashRestore=path.match(/^\/api\/trash\/([a-z0-9-]+)\/restore$/i);
+      if (trashRestore && method==='POST') {
+        access.board(store.get('SELECT list_id FROM board_trash WHERE id=?',trashRestore[1])?.list_id,'edit');
+        send(res,200,store.restoreTrashEntry(trashRestore[1])); return;
+      }
       const codeRoute = path.match(/^\/api\/lists\/([a-z0-9-]+)\/members\/([a-z0-9-]+)\/setup-code$/i);
       if (method==='POST' && codeRoute) {
         access.board(codeRoute[1],'owner');
