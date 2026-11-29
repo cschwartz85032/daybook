@@ -61,7 +61,9 @@ Open a board and select **Share**. Enter an email address or mobile number, choo
 
 When Twilio is configured, selecting **Invite** sends a mobile recipient a text directly from Daybook. For a new account the text contains a board link and a setup code valid for 30 minutes. The recipient enters their number and code, chooses a password, and opens the board. Existing members sign in and accept the invitation. The owner and the member who sent the invitation can check delivery status and resend a pending text. A resend replaces the previous setup code.
 
-For email invitations, or mobile invitations on installations without Twilio, the owner selects **Email invitation** or **Text invitation** to send a first-time setup message from their device. If another member created the invitation, the owner expands the recipient under **People with access** and selects **Prepare email** or **Prepare text message**. Existing accounts can use **Share invitation** or **Copy link**. Accepted boards appear under **Shared with me**.
+Under **People with access**, the owner can select **View** or **Edit**, toggle **Sharing Allowed**, cancel a pending invitation, or remove a member. Each change takes effect immediately.
+
+Select **Resend** on a pending invitation to reuse its board link. For email, this opens an addressed draft in your mail app. The owner can resend a first-time setup email with a fresh code. Mobile resends use the configured Twilio sender after the recipient agrees to another text. Installations configured for server-only texting show when delivery is awaiting registration. Installations that allow manual mobile delivery can open a text draft. **Share invitation** and **Copy link** are available beside pending invitations. Accepted boards appear under **Shared with me**.
 
 Accounts may also be provisioned or reset from the installation directory:
 

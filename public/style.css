@@ -205,44 +205,60 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .automation-advanced .field{margin:5px 0}
 .automation-advanced p{font-size:11px;color:#858693;margin:0 0 10px}
 @media(max-width:650px){.automation-recipe-grid,.automation-config{grid-template-columns:1fr}.automation-recipe-choice{min-height:auto}}
-#share-dialog{width:560px;overflow:hidden}
+#share-dialog{width:720px;overflow:hidden}
 #share-dialog[open]{display:flex;flex-direction:column}
 #share-dialog .field{margin:0}
-.share-title-group,.share-invite-actions,.share-permissions,.share-delivery-actions,.invite-delivery{display:flex;align-items:center;gap:10px}
+.share-title-group,.share-invite-actions,.share-row-controls,.share-person-name,.invite-delivery{display:flex;align-items:center;gap:10px}
 .share-title-group{min-width:0}.share-title-group p{overflow-wrap:anywhere}
 .share-board-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:7px;background:#eaf3ff;color:var(--blue)}
 .share-fields{display:grid;grid-template-columns:minmax(0,1fr) 106px;gap:12px}
 .share-invite-actions{justify-content:space-between;margin-top:12px}
-.share-invite-actions .primary{margin-left:auto}.share-invite-actions svg,.invite-delivery svg,.share-person .avatar svg{width:16px;height:16px}
+.share-invite-actions .primary{margin-left:auto}.share-invite-actions svg,.invite-delivery svg,.share-person svg{width:16px;height:16px}
 .sharing-check{display:inline-flex;align-items:center;gap:8px;min-height:34px;font-size:13px}
 .share-people{margin-top:22px;border-top:1px solid #e6e8ef}
 .share-people .automation-section-head{margin:20px 0 8px}
 .share-person-line{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 4px}
 .share-owner strong,.share-identity strong{font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .share-role{margin-left:auto;flex:none;color:var(--muted);font-size:13px}
-.share-owner{padding-right:28px}
 .share-person{border-top:1px solid #eceef3}
-.share-person summary.share-person-line{list-style:none;cursor:pointer;border-radius:4px}
-.share-person-line::-webkit-details-marker{display:none}
-.share-person summary:hover,.share-person summary:focus-visible{background:#f5f6fa}
-.share-person summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.share-person-line>svg{width:14px;height:14px;color:var(--muted)}
-.share-person details[open]>summary>svg{transform:rotate(90deg)}
+.share-person-name{flex:1;min-width:0}
+.share-row-controls,.share-row-actions,.invite-delivery{flex-wrap:wrap}
+.share-row-actions{display:flex;align-items:center;gap:3px}
+.share-row-actions .invite-delivery{gap:3px}
+.share-row-actions .text-button{font-size:13px;color:var(--blue);padding:0 6px}
+.share-row-actions .icon-button{color:var(--muted)}
+.share-row-actions .danger{color:#c4344c}
+.share-role-choices{display:inline-flex;flex:none;align-self:start;padding:2px;background:#f5f6fa;border:1px solid #c3c6d4;border-radius:5px}
+.share-role-choices label{position:relative}
+.share-role-choices input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.share-role-choices label span{display:grid;place-items:center;min-width:40px;min-height:28px;border-radius:3px;font-size:13px;font-weight:500;color:var(--muted)}
+.share-role-choices input:checked+span{color:#0055a9;background:white;box-shadow:0 1px 3px #222b452f}
+.share-role-choices input:focus-visible+span{outline:2px solid var(--blue);outline-offset:-2px}
+.share-role-choices input:disabled+span{opacity:.65}
+.share-fields .share-role-choices label span{min-height:31px}
 .share-identity{display:grid;gap:3px;min-width:0}.share-identity small,.share-status{font-size:12px;line-height:1.45;color:var(--muted)}
 .share-status{margin:7px 0 0}
 .sms-consent{margin:10px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .sms-consent blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--line);color:var(--muted)}
 .sms-consent .sharing-check{align-items:baseline}
-.share-person-settings{display:grid;justify-items:start;gap:10px;padding:9px 8px 14px 41px}
-.share-permissions,.share-delivery-actions,.invite-delivery{flex-wrap:wrap}
-.share-permissions{align-items:end}.share-permissions .field{min-width:88px}
-.share-delivery-actions .text-button{color:var(--blue);padding:0 8px}
+.share-person>.share-status,.share-person>.sms-consent,.share-person [data-draft]:not(:empty){margin:0 4px 10px 41px}
 .invite-ready{margin-top:16px;padding:13px 14px;display:grid;gap:8px;border:1px solid #d9e6f7;border-radius:6px;background:#f5f9ff;overflow-wrap:anywhere}
 .invite-ready p{font-size:13px;line-height:1.5}.account-delivery{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex-basis:100%}
 .account-delivery details{width:100%;font-size:13px}.account-delivery summary{cursor:pointer}.account-delivery p{margin-top:6px}
 @media(max-width:600px){
   #share-dialog{margin:auto 0 0;max-width:100%;width:100%;max-height:calc(100dvh - 12px);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
-  #share-dialog button,#share-dialog .field input,#share-dialog .field select,.sharing-check{min-height:44px}
-  .share-fields{grid-template-columns:minmax(0,1fr) 88px;gap:8px}
-  .share-person-settings{padding-left:4px}
+  #share-dialog button,#share-dialog .field input,.share-role-choices label span,.share-fields .share-role-choices label span,.sharing-check{min-height:44px}
+  .share-role-choices label span,#share-dialog .share-row-actions .icon-button{min-width:44px}
+  .share-fields{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .share-person .share-person-line{align-items:flex-start;flex-direction:column;gap:4px;padding:12px 0}
+  .share-row-controls{width:100%;gap:4px 10px}
+  .share-person>.share-status,.share-person>.sms-consent,.share-person [data-draft]:not(:empty){margin-left:0}
+}
+@media(min-width:380px) and (max-width:600px){
+  .share-person .share-person-line{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:4px}
+  .share-row-controls{display:contents}
+  .share-person-name{grid-area:1/1;padding-right:104px}
+  .share-row-controls>.share-role-choices,.share-row-controls>.share-role{grid-area:1/1;justify-self:end}
+  .share-row-controls>.sharing-check{grid-area:2/1;justify-self:start}
+  .share-row-actions{grid-area:2/1;justify-self:end}
 }

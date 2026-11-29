@@ -67,6 +67,8 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   const friendId = await invite(viewer,'friend');
   assert.equal((await accept(friend,friendId)).status,200);
   const pendingId = await invite(viewer,'pending');
+  assert.deepEqual((await (await viewer(members)).json()).map(p=>p.id),[pendingId]);
+  assert.deepEqual(await (await editor(members)).json(),[]);
 
   const privateTask = await (await owner('tasks','POST',{list_id:privateBoard.id,title:'Private task'})).json();
   const task = await (await editor('tasks','POST',{list_id:shared.id,title:'Shared task'})).json();
@@ -97,7 +99,9 @@ test('named board invitations, scoped data, delegated roles, and live revocation
 
   assert.equal((await owner(members+'/'+editorId,'PATCH',{role:'view'})).status,200);
   assert.equal((await editor('tasks/'+task.id+'/updates','POST',{text_body:'Edit'})).status,403);
-  assert.equal((await owner(members+'/'+viewerId,'PATCH',{remove:true})).status,200);
+  const removal=await owner(members+'/'+viewerId,'PATCH',{remove:true});
+  assert.equal(removal.status,200);
+  assert.deepEqual(new Set((await removal.json()).removed_ids),new Set([viewerId,pendingId]));
   assert.equal(await saved(viewer),null);
   assert.equal((await remember(viewer,shared.id)).status,404);
   assert.equal((await viewer(filePath(sharedFile))).status,404);
