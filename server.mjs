@@ -259,7 +259,7 @@ export function createApp(options = {}) {
       if (members) {
         const [,id,member] = members;
         if (!member && method === 'GET') {
-          const people=access.people(id,Boolean(smsProvider)).map(person=>{
+          const people=access.people(id).map(person=>{
             if (person.state==='pending' && mobileAccount(person.username)) {
               const sms=texts.latest(person.id);
               if (sms || smsProvider) return {...person,sms:sms || {state:'unsent'}};
@@ -281,7 +281,7 @@ export function createApp(options = {}) {
           else if (result.needs_setup && access.owner) result.setup=issueSetupCode(store,id,result.id);
           send(res,201,result); return;
         }
-        if (member && method === 'PATCH') { access.manage(id,member,input); send(res,200,{ok:true}); return; }
+        if (member && method === 'PATCH') { send(res,200,{ok:true,...access.manage(id,member,input)}); return; }
       }
       const accept = path.match(/^\/api\/invitations\/([a-z0-9-]+)\/accept$/i);
       if (accept && method === 'POST') { send(res,200,access.accept(accept[1])); return; }

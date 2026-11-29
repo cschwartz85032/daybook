@@ -27,8 +27,9 @@ function applyBoardPermissions() {
   }
 }
 
-function roleSelect(role, allowEdit, label) {
-  return `<select name="role" aria-label="${esc(label)}"><option value="view">View</option>${allowEdit ? `<option value="edit" ${role==='edit'?'selected':''}>Edit</option>` : ''}</select>`;
+function roleChoices(role, allowEdit, label) {
+  return `<span class="share-role-choices" role="radiogroup" aria-label="${esc(label)}">${(allowEdit?['view','edit']:['view']).map(value=>
+    `<label><input type="radio" name="role" value="${value}" ${role===value?'checked':''}><span>${value==='edit'?'Edit':'View'}</span></label>`).join('')}</span>`;
 }
 function sharingCheckbox(checked) {
   return `<label class="sharing-check"><input type="checkbox" name="sharing" ${checked?'checked':''}> Sharing Allowed</label>`;
@@ -46,19 +47,27 @@ function invitationUrl(boardId,id) {
   url.searchParams.set('invite',id);
   return url.href;
 }
-function deliveryButtons(id) {
+const isMobileContact=contact=>/^\+[1-9]\d{7,14}$/.test(contact);
+function deliveryButtons(id,compact=false) {
+  const button=(action,glyph,label)=>`<button class="${compact?'icon-button':'text-button'}" type="button" data-deliver="${action}" aria-label="${label}" title="${label}">${icon(glyph)}${compact?'':label}</button>`;
   return `<div class="invite-delivery" data-invitation="${esc(id)}">
-    ${navigator.share ? `<button class="text-button" type="button" data-deliver="share">${icon('upload')}Share invitation</button>` : ''}
-    <button class="text-button" type="button" data-deliver="copy">${icon('link')}Copy link</button></div>`;
+    ${navigator.share ? button('share','upload','Share invitation') : ''}
+    ${button('copy','link','Copy link')}</div>`;
+}
+function invitationDraft(board,id,contact,code) {
+  const link=invitationUrl(board.id,id);
+  const message=`You’re invited to ${board.name} on Daybook. `+(code
+    ? `Open ${link} and enter setup code ${code} to choose your password. The code expires in 30 minutes.`
+    : `Sign in to accept your invitation: ${link}`);
+  const isPhone=isMobileContact(contact);
+  const address=contact.split('@').map(encodeURIComponent).join('@');
+  const target=isPhone ? 'sms:'+contact+'?body='+encodeURIComponent(message) :
+    'mailto:'+address+'?subject='+encodeURIComponent('Daybook invitation')+'&body='+encodeURIComponent(message);
+  return {target,message};
 }
 function setupDelivery(board,id,setup) {
-  const link=invitationUrl(board.id,id);
-  const message=`You’re invited to ${board.name} on Daybook. Open ${link} and enter setup code ${setup.code} to choose your password. The code expires in 30 minutes.`;
-  const isPhone=setup.contact.startsWith('+');
-  const address=setup.contact.split('@').map(encodeURIComponent).join('@');
-  const target=isPhone ? 'sms:'+setup.contact+'?body='+encodeURIComponent(message) :
-    'mailto:'+address+'?subject='+encodeURIComponent('Daybook invitation')+'&body='+encodeURIComponent(message);
-  return `<div class="account-delivery"><a class="primary" href="${esc(target)}">${isPhone?'Text invitation':'Email invitation'}</a>
+  const {target,message}=invitationDraft(board,id,setup.contact,setup.code);
+  return `<div class="account-delivery"><a class="primary" href="${esc(target)}">${isMobileContact(setup.contact)?'Text invitation':'Email invitation'}</a>
     <button class="secondary" type="button" data-copy-message="${esc(message)}">Copy invitation message</button>
     <details><summary>Send the code separately</summary><p>Send <strong>${esc(setup.code)}</strong> to ${esc(setup.contact)}. It expires in 30 minutes.</p></details></div>`;
 }
@@ -71,25 +80,30 @@ function textStatus(sms) {
 function memberRow(person,owner) {
   const pending=person.state==='pending';
   const permission=person.role==='edit'?'Edit':'View';
-  const phone=person.username.startsWith('+');
-  const canPrepare=owner && pending && person.needs_setup && !(phone && data.server_sms_only) && (!person.sms || !data.sms_enabled || person.sms.manual_setup);
-  return `<form class="share-person" data-member="${esc(person.id)}">
-    <details><summary class="share-person-line">
+  const phone=isMobileContact(person.username);
+  const serverText=phone && (data.sms_enabled || data.server_sms_only);
+  const paused=pending && serverText && !data.sms_enabled;
+  const contact=phone || person.username.includes('@');
+  const ownerNeeded=pending && !serverText && contact && person.needs_setup && !owner;
+  const removeLabel=pending?'Cancel invitation':'Remove access';
+  return `<form class="share-person" data-member="${esc(person.id)}" aria-label="Manage ${esc(person.username)}">
+    <div class="share-person-line"><div class="share-person-name">
       <span class="avatar small" aria-hidden="true">${phone?icon('person'):initial(person.username)}</span>
       <span class="share-identity"><strong>${esc(person.username)}</strong>
-        <small>${pending?'Pending invitation':'Invited by '+esc(person.inviter)}${person.sharing?' · Sharing Allowed':''}</small></span>
-      <span class="share-role">${permission}</span>${icon('chevron')}</summary>
-      <div class="share-person-settings">
-        ${owner?`<div class="share-permissions"><label class="field">Permission${roleSelect(person.role,true,'Permission for '+person.username)}</label>${sharingCheckbox(person.sharing)}
-          <button class="secondary" type="submit" disabled>Save</button></div>`:''}
-        ${person.sms?`<p class="share-status" role="status">${esc(textStatus(person.sms))}</p>`:''}
-        ${pending && person.sms && data.sms_enabled?smsConfirmation():''}
-        ${pending?`<div class="share-delivery-actions">
-          ${canPrepare?`<button class="secondary" type="button" data-issue-code>${phone?'Prepare text message':'Prepare email'}</button>`:''}
-          ${person.sms && data.sms_enabled?`<button class="secondary" type="button" data-send-text disabled>${person.sms.state==='unsent'?'Send text':'Resend text'}</button>`:''}
-          ${deliveryButtons(person.id)}</div>`:''}
-        ${owner?`<button class="quiet-link danger" type="button" data-remove>${pending?'Cancel invitation':'Remove access'}</button>`:''}
-      </div></details></form>`;
+        <small>${pending?'Pending invitation':'Invited by '+esc(person.inviter)}</small></span></div>
+      <div class="share-row-controls">
+        ${owner?roleChoices(person.role,true,'Permission for '+person.username)+sharingCheckbox(person.sharing):`<span class="share-role">${permission}</span>`}
+        <div class="share-row-actions">
+          ${pending && contact?`<button class="text-button" type="button" data-resend="${serverText?'text':'draft'}" ${serverText || ownerNeeded?'disabled':''}>${icon('repeat')}Resend</button>`:''}
+          ${pending?deliveryButtons(person.id,true):''}
+          ${owner?`<button class="icon-button danger" type="button" data-remove aria-label="${removeLabel}" title="${removeLabel}">${icon('trash')}</button>`:''}
+        </div>
+      </div></div>
+    ${person.sms || paused?`<p class="share-status" data-text-status role="status">${esc([person.sms && textStatus(person.sms),paused && 'SMS is waiting for sender registration.'].filter(Boolean).join(' '))}</p>`:''}
+    ${pending && phone && data.sms_enabled?smsConfirmation():''}
+    ${ownerNeeded?'<p class="share-status">The board owner can resend this first-time setup invitation.</p>':''}
+    <div data-draft></div>
+    <div class="form-error" role="alert"></div></form>`;
 }
 async function openSharing(board, issued) {
   closePopover();
@@ -100,18 +114,18 @@ async function openSharing(board, issued) {
     <button type="button" class="icon-button" aria-label="Close" data-dismiss>${icon('close')}</button></div>
     <div class="dialog-body"><form id="board-invite">
       <div class="share-fields"><label class="field">Email or mobile number<input name="contact" required maxlength="254" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Enter an email or phone number"></label>
-      <label class="field">Permission ${roleSelect('view',board.role!=='view','Invitation permission')}</label></div>
+      <div class="field">Permission ${roleChoices('view',board.role!=='view','Invitation permission')}</div></div>
       <div data-mobile-delivery hidden>${data.sms_enabled?smsConfirmation():data.server_sms_only?'<p class="share-status">Text delivery is awaiting sender registration. You can save this invitation and send the text when delivery becomes available.</p>':''}</div>
-      <div class="share-invite-actions">${owner?sharingCheckbox(false):''}<button class="primary" type="submit">${icon('plus')}Invite</button></div></form>
-    ${issued?`<section class="invite-ready" role="status"><strong>Invitation ready for ${esc(issued.contact)}</strong>
+      <div class="share-invite-actions">${owner?sharingCheckbox(false):''}<button class="primary" type="submit">${icon('plus')}Invite</button></div>
+      <div class="form-error" role="alert"></div></form>
+    ${issued?`<section class="invite-ready" data-issued="${esc(issued.id)}" role="status"><strong>Invitation ready for ${esc(issued.contact)}</strong>
       ${issued.sms?`<p>${esc(textStatus(issued.sms))}</p>`:issued.setup?setupDelivery(board,issued.id,issued.setup):issued.needs_setup?'<p>The board owner can send the setup code from People with access.</p>':''}
       ${deliveryButtons(issued.id)}</section>`:''}
     ${owner || people.length?`<section class="share-people"><div class="automation-section-head"><h3>${owner?'People with access':'Your pending invitations'}</h3>
       ${data.sms_enabled && people.some(person=>person.sms)?'<button class="quiet-link" type="button" data-refresh-status>Refresh text status</button>':''}</div>
       ${owner?`<div class="share-person-line share-owner"><span class="avatar small" aria-hidden="true">${initial(auth.username)}</span><strong>${esc(auth.username)}</strong><span class="share-role">Owner</span></div>`:''}
       ${people.map(person=>memberRow(person,owner)).join('')}
-      </section>`:''}
-    <div class="form-error" role="alert"></div></div>`;
+      </section>`:''}</div>`;
   if (!dialog.open) dialog.showModal();
   dialog.onclick=async event=>{
     const button=event.target.closest('[data-copy-message]');
@@ -119,7 +133,7 @@ async function openSharing(board, issued) {
     try { await navigator.clipboard.writeText(button.dataset.copyMessage); notify('Invitation message copied.'); }
     catch { prompt('Copy invitation message',button.dataset.copyMessage); }
   };
-  const error = $('.form-error',dialog);
+  const error = $('#board-invite .form-error',dialog);
   const refreshStatus=$('[data-refresh-status]',dialog);
   if (refreshStatus) refreshStatus.onclick=()=>openSharing(board).catch(e=>{ error.textContent=e.message; });
   $('[data-dismiss]',dialog).onclick = () => dialog.close();
@@ -140,48 +154,75 @@ async function openSharing(board, issued) {
       const result = await api(`lists/${board.id}/members`,'POST',{contact,role:invite.elements.role.value,sharing:!!invite.elements.sharing?.checked,sms_consent:!!invite.elements.sms_consent?.checked});
       await openSharing(board,{contact,...result});
       $('.invite-ready a,.invite-ready button',dialog)?.focus();
-    } catch (e) { error.textContent=e.message; submit.disabled=false; }
+    } catch (e) {
+      error.textContent=e.message+(e.status===409 && people.some(person=>person.state==='pending')?' Use the existing row to manage or resend a pending invitation.':'');
+      submit.disabled=false;
+    }
   };
   for (const form of dialog.querySelectorAll('[data-member]')) {
-    const save = $('button[type=submit]',form);
     const person = people.find(p=>p.id===form.dataset.member);
-    const resend=$('[data-send-text]',form);
-    if (resend) form.elements.sms_consent.onchange=event=>{resend.disabled=!event.target.checked;};
+    const path=`lists/${board.id}/members/${person.id}`;
+    const rowError=$('.form-error',form);
+    const resend=$('[data-resend]',form);
+    const consent=form.elements.sms_consent;
+    form.onsubmit=event=>event.preventDefault();
+    if (consent) consent.onchange=()=>{resend.disabled=!consent.checked;};
     if (resend) resend.onclick=async()=>{
       resend.disabled=true;
+      if (consent) consent.disabled=true;
+      rowError.textContent='';
       try {
-        const status=await api(`lists/${board.id}/members/${person.id}/text`,'POST',{sms_consent:form.elements.sms_consent.checked});
-        await openSharing(board);
-        notify(textStatus(status));
-      } catch (e) { error.textContent=e.message; form.elements.sms_consent.checked=false; resend.disabled=true; }
+        if (resend.dataset.resend==='text') {
+          const status=await api(path+'/text','POST',{sms_consent:consent.checked});
+          $('[data-text-status]',form).textContent=textStatus(status);
+        } else {
+          const setup=person.needs_setup?await api(path+'/setup-code','POST',{}):null;
+          const draft=invitationDraft(board,person.id,person.username,setup?.code);
+          const channel=isMobileContact(person.username)?'text':'email';
+          $('[data-draft]',form).innerHTML=`<div class="account-delivery"><a class="quiet-link" href="${esc(draft.target)}">Open ${channel} draft</a>
+            <button class="quiet-link" type="button" data-copy-message="${esc(draft.message)}">Copy invitation message</button></div>`;
+          $('a', $('[data-draft]',form)).click();
+        }
+        if (issued?.id===person.id) $('.invite-ready',dialog)?.remove();
+      } catch (e) { rowError.textContent=e.message; }
+      finally {
+        if (consent) { consent.checked=false; consent.disabled=false; }
+        resend.disabled=resend.dataset.resend==='text';
+      }
     };
-    if (!owner) { form.onsubmit=e=>e.preventDefault(); continue; }
-    const setupButton = $('[data-issue-code]',form);
-    if (setupButton) setupButton.onclick = async () => {
-      setupButton.disabled=true;
-      try {
-        const setup=await api(`lists/${board.id}/members/${person.id}/setup-code`,'POST',{});
-        setupButton.outerHTML=setupDelivery(board,person.id,setup);
-        $('.account-delivery a',form)?.focus();
-      } catch (e) { error.textContent=e.message; setupButton.disabled=false; }
-    };
-    form.onchange = event => { if (['role','sharing'].includes(event.target.name)) save.disabled=false; };
+    if (!owner) continue;
     async function change(changes) {
-      try {
-        await api(`lists/${board.id}/members/${person.id}`,'PATCH',changes);
-        await openSharing(board);
-        notify(changes.remove?'Access removed.':'Permissions saved.');
-      } catch (e) { error.textContent=e.message; }
+      rowError.textContent='';
+      const result=await api(path,'PATCH',changes);
+      for (const id of result.removed_ids) {
+        const removed=dialog.querySelector(`[data-member="${CSS.escape(id)}"]`);
+        if (removed?.contains(document.activeElement)) invite.elements.contact.focus();
+        removed?.remove();
+        if (issued?.id===id) $('.invite-ready',dialog)?.remove();
+      }
     }
-    form.onsubmit = event => {
-      event.preventDefault();
-      const changes = {};
-      if (form.elements.role.value!==person.role) changes.role=form.elements.role.value;
-      if (form.elements.sharing.checked!==Boolean(person.sharing)) changes.sharing=form.elements.sharing.checked;
-      void change(changes);
+    form.onchange=async event=>{
+      const field=event.target;
+      if (!['role','sharing'].includes(field.name)) return;
+      const isRole=field.name==='role';
+      const value=isRole?field.value:field.checked;
+      const group=form.querySelectorAll(`[name="${field.name}"]`);
+      group.forEach(control=>control.disabled=true);
+      try {
+        await change({[field.name]:value});
+        person[field.name]=value;
+        notify('Permissions saved.');
+      } catch (e) {
+        if (isRole) form.elements.role.value=person.role;
+        else field.checked=Boolean(person.sharing);
+        rowError.textContent=e.message;
+      } finally { group.forEach(control=>control.disabled=false); }
     };
-    $('[data-remove]',form).onclick = () => {
-      if (confirm(`Remove ${person.username}’s access to ${board.name}?`)) void change({remove:true});
+    const remove=$('[data-remove]',form);
+    remove.onclick=async()=>{
+      remove.disabled=true;
+      try { await change({remove:true}); notify(person.state==='pending'?'Invitation canceled.':'Access removed.'); }
+      catch (e) { rowError.textContent=e.message; remove.disabled=false; }
     };
   }
   for (const button of dialog.querySelectorAll('[data-deliver]')) {
