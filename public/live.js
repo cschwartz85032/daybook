@@ -18,6 +18,7 @@ function clearLiveSession(){
   stopLive();
   for(const d of document.querySelectorAll('dialog')){d.close();d.replaceChildren();}
   closePopover();data={tasks:[],lists:[],updates:[],invitations:[]};
+  $('#assignee-lists').replaceChildren();
   selected=null;view='all';editChecklist=[];updateFiles=[];updateIndex.clear();editorConflicts.clear();
   selectedIds.clear();selectedSubitems.clear();
 }
@@ -92,6 +93,7 @@ function installSnapshot(next,livePaint,renderPage){
     const item=data.tasks.find(t=>t.id===selected.id);if(item)openEditor(item);
   }
   syncLiveDialogs();
+  syncAssigneePickers(previous.lists);
   if(renderPage && app.querySelector('.main')){
     if(livePaint && (!restricted.size || (oldBoard && !restricted.has(oldBoard.id))))paintLiveBoard();else render();
   }
@@ -311,6 +313,7 @@ function syncEditor(task){
   const merged=mergeEditorChildren(old.checklist,editChecklist,task.checklist);
   if(!sameValue(editChecklist,merged))replaceEditorChecklist(merged);
   selected=task;
+  form.elements.assignee.setAttribute('list','assignees-'+form.elements.list_id.value);
   showEditorConflicts();
 }
 function mergeEditorChildren(base,draft,remote){
@@ -367,7 +370,10 @@ function showEditorConflicts(){
       if(entry.child){
         readChecklist();const children=editChecklist.filter(c=>c.id!==entry.child),idx=selected.checklist.findIndex(c=>c.id===entry.child);
         if(idx!==-1)children.splice(idx,0,selected.checklist[idx]);replaceEditorChecklist(children);
-      }else form.elements[key].value=selected[key]??'';
+      }else{
+        form.elements[key].value=selected[key]??'';
+        if(key==='list_id')form.elements.assignee.setAttribute('list','assignees-'+form.elements.list_id.value);
+      }
     }
     editorConflicts.delete(key);showEditorConflicts();
   };
