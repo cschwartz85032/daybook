@@ -129,7 +129,7 @@ function paintLiveBoard(structure=true){
   const composer=field.closest?.('.group-add')?.elements.title===field?field.form:null;
   const menuOpen=!$('#popover').hidden;
   const anchor=menuOpen && popAnchor instanceof Element?popAnchor:null;
-  const anchorRow=anchor?.closest('.item-row,.kanban-card');
+  const anchorRow=anchor?.closest('.item-row,.subitem-panel-row,.kanban-card');
   let draft,range;
   if(cell && !composing && !cell.saving && !field.disabled){
     const task=data.tasks.find(t=>t.id===cell.taskId);
@@ -169,7 +169,7 @@ function paintLiveBoard(structure=true){
     if(next){next.value=draft;next.focus({preventScroll:true});next.setSelectionRange(...range);}
   }
   if(anchor && !anchor.isConnected){
-    const row=anchorRow && app.querySelector('[data-id="'+CSS.escape(anchorRow.dataset.id)+'"].'+(anchorRow.matches('.kanban-card')?'kanban-card':'item-row'));
+    const row=anchorRow && app.querySelector('[data-id="'+CSS.escape(anchorRow.dataset.id)+'"].'+(anchorRow.matches('.kanban-card')?'kanban-card':anchorRow.matches('.subitem-panel-row')?'subitem-panel-row':'item-row'));
     const next=row && Array.from(row.querySelectorAll('[data-action]')).find(b=>sameValue({...b.dataset},{...anchor.dataset}));
     if(next){popAnchor=next;positionPopover(next,$('#popover'));}
     else closePopover();

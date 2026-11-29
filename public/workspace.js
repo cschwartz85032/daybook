@@ -20,20 +20,32 @@ Object.assign(icons, {
 Object.assign(statusNames, { todo:'Not started', doing:'Working on it', waiting:'Waiting', done:'Done' });
 const statusColors = {todo:'#c4c4c4',doing:'#fdab3d',waiting:'#e2445c',done:'#00c875'};
 const groupColors = ['#579bfc','#a25ddc','#00c875','#fdab3d','#e2445c','#00c2e0'];
-const columns = {person:'Person',status:'Status',date:'Date',priority:'Priority',reactions:'Reactions',board:'Board',quantity:'Quantity',repeat:'Repeat'};
+const columns = {person:'Person',status:'Status',date:'Date',priority:'Priority',board:'Board',quantity:'Quantity',repeat:'Repeat'};
 function boardStatusSettings(listId){let saved={};try{saved=JSON.parse(listById(listId)?.status_settings||'{}');}catch{}return {...Object.fromEntries(Object.entries(statusNames).map(([id,label])=>[id,{label,color:statusColors[id]}])),...saved};}
 const statusLabelsFor=listId=>Object.fromEntries(Object.entries(boardStatusSettings(listId)).map(([id,value])=>[id,value.label]));
 function visibleStatusLabels(){if(listById(view))return statusLabelsFor(view);const labels={...statusNames};for(const board of data.lists)for(const [id,label] of Object.entries(statusLabelsFor(board.id)))if(id.startsWith('custom_'))labels[id]=label;return labels;}
 const statusLabelFor=(listId,id)=>boardStatusSettings(listId)[id]?.label||id;
 const statusColorFor=(listId,id)=>boardStatusSettings(listId)[id]?.color||'#c4c4c4';
-function subitemStatusSettings(listId){let saved={};try{saved=JSON.parse(listById(listId)?.subitem_status_settings||'{}');}catch{}return {...Object.fromEntries(Object.entries(statusNames).map(([id,label])=>[id,{label,color:statusColors[id],done:id==='done'}])),...saved};}
+function subitemStatusSettings(listId){let saved={};try{saved=JSON.parse(listById(listId)?.subitem_status_settings||'{}');}catch{}return {...Object.fromEntries(Object.entries(boardStatusSettings(listId)).map(([id,value])=>[id,{...value,done:id==='done'}])),...saved};}
 function sourceSubitemLabel(child){try{return JSON.parse(child.external_data||'{}').columns?.find(c=>c.type==='status'&&['status','completed','payment status','stage'].includes(c.title?.toLowerCase())&&c.text)?.text?.trim()||'';}catch{return '';}}
 function subitemStatusId(listId,child){const settings=subitemStatusSettings(listId),original=sourceSubitemLabel(child),lower=original.toLowerCase();if(original&&!child.status_touched){const importedStatus=['done','completed','complete','paid','funded','yes','checked','delivered','closed'].includes(lower)?'done':['working on it','in progress','started','it','processing','active'].includes(lower)?'doing':['stuck','waiting','on hold','pending'].includes(lower)?'waiting':'todo';if((child.status||'todo')===importedStatus){const match=Object.entries(settings).find(([,value])=>value.label.toLowerCase()===lower);if(match)return match[0];}}return child.status||(child.done?'done':'todo');}
-function subitemStatusOptions(listId,child){const settings=subitemStatusSettings(listId),current=subitemStatusId(listId,child),blank=child.status_blank||(!sourceSubitemLabel(child)&&!child.status_touched);return `<option value="" style="background:#fff;color:#323338" ${blank?'selected':''}></option>`+Object.entries(settings).map(([id,value])=>`<option value="${esc(id)}" style="background:${esc(value.color)};color:#fff" ${id===current&&!blank?'selected':''}>${esc(value.label)}</option>`).join('');}
+function itemFieldCells(task,child,disabled){
+  const item=child||task, extra=child?`data-child-id="${esc(child.id)}"`:'';
+  const settings=child?subitemStatusSettings(task.list_id):boardStatusSettings(task.list_id);
+  const blank=child && (child.status_blank || (child.source_id && !child.status_touched && !sourceSubitemLabel(child) && child.status==='todo'));
+  const status=blank?'':child?subitemStatusId(task.list_id,child):task.status;
+  const label=settings[status]?.label||'—',color=settings[status]?.color||'#c4c4c4';
+  const late=!(child?child.done:task.status==='done') && item.due_date && item.due_date<data.today;
+  return {
+    person:`<button class="person-cell ${child?'subitem-person-cell':''}" data-action="person-cell" ${extra} aria-label="Assign ${esc(item.title)}" aria-description="${esc(item.assignee||'Unassigned')}" ${disabled}>${personAvatar(item.assignee,child?'compact':'small')}</button>`,
+    status:`<button class="label-cell" data-action="status-cell" ${extra} aria-label="Status for ${esc(item.title)}: ${esc(label)}" style="background:${esc(color)};color:#fff" ${disabled}>${esc(label)}</button>`,
+    date:`<div class="date-cell ${late?'late':''}">${item.due_date?icon((child?child.done:task.status==='done')?'done':late?'clock':'calendar'):''}<span>${item.due_date?esc(formatDate(item.due_date)):'—'}</span><input type="date" ${child?'data-subfield':'data-field'}="due_date" value="${esc(item.due_date||'')}" min="1900-01-01" max="2200-12-31" aria-label="Date for ${esc(item.title)}" ${disabled}></div>`
+  };
+}
 function customColumnsFor(listId){try{return JSON.parse(listById(listId)?.custom_columns||'[]');}catch{return [];}}
 function columnTitleFor(listId,key){const custom=customColumnsFor(listId).find(column=>column.id===key);if(custom)return custom.name;let saved={};try{saved=JSON.parse(listById(listId)?.column_labels||'{}');}catch{}return saved[key]||(key==='subitem'?'Subitem':columns[key]||'Item');}
 function openAddColumn(listId,type){
-  const board=listById(listId),typeNames={text:'Text',number:'Numbers',date:'Date',status:'Status'};if(!board||!typeNames[type])return;
+  const board=listById(listId),typeNames={text:'Text',number:'Numbers',date:'Date',status:'Status',reactions:'Reactions'};if(!board||!typeNames[type])return;
   closePopover();small.innerHTML=`<form id="add-column-form"><div class="dialog-head"><h2 id="small-heading">Add ${typeNames[type]} column</h2><button type="button" class="icon-button" data-action="close-small" aria-label="Close">${icon('close')}</button></div><div class="dialog-body"><p class="hint">This column will appear in every group on ${esc(board.name)}.</p><label class="field">Column name<input name="name" maxlength="40" required value="${typeNames[type]}"></label><div class="form-error" role="alert"></div></div><div class="dialog-footer"><button type="button" class="secondary" data-action="close-small">Cancel</button><button type="submit" class="primary">Add column</button></div></form>`;
   small.showModal();const input=$('[name=name]',small);input.focus();input.select();
   $('#add-column-form',small).onsubmit=async e=>{e.preventDefault();const button=$('[type=submit]',small);button.disabled=true;const id='col_'+crypto.randomUUID().replaceAll('-','');try{await api(`lists/${board.id}`,'PATCH',{version:board.version,custom_columns:[...customColumnsFor(board.id),{id,name:input.value.trim(),type}]});small.close();await refresh();notify('Column added.');}catch(error){$('.form-error',small).textContent=error.message;button.disabled=false;}};
@@ -197,24 +209,26 @@ function groupTable(g,index) {
   const boardGroup=groupBy==='group' && listById(view) && !isArchive();
   const record=boardGroup?(data.groups||[]).find(x=>x.list_id===view&&x.name===g.key):null;
   const headingHtml=record?`<button class="editable-heading" data-action="edit-group-name" data-group-id="${record.id}">${esc(g.name)}</button>`:groupBy!=='status'&&!listById(view)&&listById(g.defaults.list_id)?`<button class="editable-heading" data-action="edit-board-name" data-list-id="${g.defaults.list_id}">${esc(g.name)}</button>`:esc(g.name);
-  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${boardGroup&&editableBoard(view)?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record?.id||''}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}" data-add-key="${esc(groupAddKey(g))}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
+  return `<section class="board-group" style="--group-color:${g.color}" data-group="${index}" data-group-id="${record?.id||''}"><div class="group-heading">${record&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter?`<button class="icon-button group-drag-handle" type="button" data-drag-group="${record.id}" aria-label="Drag ${esc(g.name)} to reorder" title="Drag to reorder">${icon('grip')}</button>`:''}<button class="icon-button group-toggle ${collapsed?'collapsed':''}" data-action="collapse-group" aria-label="${collapsed?'Expand':'Collapse'} ${esc(g.name)}" aria-expanded="${!collapsed}">${icon('chevron')}</button><h2>${headingHtml}</h2>${boardGroup&&editableBoard(view)?`<button class="icon-button group-more" data-action="group-options" data-group-id="${record?.id||''}" aria-label="Options for group ${esc(g.name)}" title="Group options">${icon('more')}</button>`:''}<span>${g.tasks.length} ${g.tasks.length===1?'item':'items'}</span>${collapsed?statusBar(g.tasks):''}</div>${collapsed?'':`<table class="board-table" style="min-width:${fixedWidth+320}px;max-width:${fixedWidth+540}px"><colgroup><col class="selection-col"><col class="item-col">${cols.map(k=>`<col class="${customColumnsFor(g.defaults.list_id).find(c=>c.id===k)?.type==='reactions'?'reactions':k}-col">`).join('')}<col class="end-col"></colgroup><thead><tr><th class="selection-cell"><input type="checkbox" data-select-group="${index}" aria-label="Select all items in ${esc(g.name)}" ${g.tasks.length&&g.tasks.every(t=>selectedIds.has(t.id))?'checked':''} ${g.tasks.length?'':'disabled'}></th><th class="item-header" scope="col"><button class="editable-column" data-action="edit-column-name" data-column="item" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,'item'))}</button></th>${cols.map(k=>`<th scope="col"><button class="editable-column" data-action="edit-column-name" data-column="${k}" data-list-id="${g.defaults.list_id}">${esc(columnTitleFor(g.defaults.list_id,k))}</button></th>`).join('')}<th><button class="icon-button" data-action="add-column-menu" data-list-id="${g.defaults.list_id}" aria-label="Add column">${icon('plus')}</button></th></tr></thead><tbody>${g.tasks.slice(0,limit).map(t=>taskRow(t,cols)).join('')}${g.tasks.length>limit?`<tr><td></td><td colspan="${cols.length+2}"><button class="show-more-items" data-action="show-more-items">Show more items (${g.tasks.length-limit} remaining)</button></td></tr>`:''}${!isArchive()?`<tr class="add-item-row"><td class="selection-cell"></td><td colspan="${cols.length+2}"><form class="group-add" data-group="${index}" data-add-key="${esc(groupAddKey(g))}"><span>+</span><input name="title" placeholder="Add item" aria-label="Add item to ${esc(g.name)}" maxlength="500" required autocomplete="off"><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr>`:''}</tbody>${g.tasks.length?`<tfoot><tr><td colspan="2"></td>${cols.map(k=>`<td>${k==='status'?statusBar(g.tasks):k==='date'?dateRange(g.tasks):k==='quantity'?quantityTotal(g.tasks):''}</td>`).join('')}<td></td></tr></tfoot>`:''}</table>`}</section>`;
 }
 function dateRange(tasks){const dates=tasks.map(t=>t.due_date).filter(Boolean).sort();return dates.length?`<span class="date-range">${esc(formatDate(dates[0]))}${dates[0]!==dates.at(-1)?' – '+esc(formatDate(dates.at(-1))):''}</span>`:'';}
 function quantityTotal(tasks){const values=tasks.filter(t=>t.quantity.trim()!==''&&Number.isFinite(Number(t.quantity)));return values.length?`<span class="date-range">${values.reduce((s,t)=>s+Number(t.quantity),0)} sum</span>`:'';}
 function subitemPanel(t,cols){
   if(!expandedItems.has(t.id))return '';
   const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'';
-  return `<tr class="subitem-panel-row" data-id="${t.id}"><td></td><td colspan="${cols.length+2}"><div class="subitem-panel"><table class="subitem-table"><thead><tr><th class="subitem-check"><input type="checkbox" data-select-all-subitems="${t.id}" aria-label="Select all items in Subitems" ${t.checklist.filter(c=>!c.archived_at).length&&t.checklist.filter(c=>!c.archived_at).every(c=>selectedSubitems.has(subitemSelectionKey(t,c)))?'checked':''} ${disabled}></th>${["subitem","person","status","date"].map(key=>`<th><button class="editable-column" data-action="edit-column-name" data-column="${key}" data-list-id="${t.list_id}">${esc(columnTitleFor(t.list_id,key))}</button>${key==='status'?`<button class="icon-button subitem-status-settings" data-action="edit-subitem-status-labels" data-list-id="${t.list_id}" aria-label="Edit subitem status labels and colors">${icon('more')}</button>`:''}</th>`).join('')}</tr></thead><tbody>${t.checklist.map((c,i)=>c.archived_at?'':`<tr class="subitem-row ${selectedSubitems.has(subitemSelectionKey(t,c))?'selected':''}" data-subindex="${i}"><td><input type="checkbox" data-subitem="${i}" aria-label="Select ${esc(c.title)}" ${selectedSubitems.has(subitemSelectionKey(t,c))?'checked':''} ${disabled}></td><td><div class="subitem-name-cell"><input class="subitem-title-input" data-subfield="title" value="${esc(c.title)}" maxlength="500" aria-label="Subitem name" ${disabled}>${c.external_data&&c.external_data!=='{}'?`<button class="icon-button" data-action="subitem-fields" aria-label="Monday fields for ${esc(c.title)}">${icon('info')}</button>`:''}${`<button class="icon-button subitem-updates-button ${updatesFor(subitemUpdateKey(c),t.list_id).length?'has-updates':''}" data-action="show-subitem-updates" aria-label="Open updates for ${esc(c.title)} (${updatesFor(subitemUpdateKey(c),t.list_id).length})">${icon('message')}${updatesFor(subitemUpdateKey(c),t.list_id).length?`<span>${updatesFor(subitemUpdateKey(c),t.list_id).length}</span>`:''}</button>`}</div></td><td><div class="subitem-person-cell" title="${esc(c.assignee||'Assign person')}">${personAvatar(c.assignee,'compact')}<input class="subitem-person-input" list="assignees-${esc(t.list_id)}" data-subfield="assignee" value="${esc(c.assignee||'')}" maxlength="254" placeholder="Assign" aria-label="Person for ${esc(c.title)}" ${disabled}></div></td><td><select class="subitem-status status-${c.status||(c.done?'done':'todo')}" data-subfield="status" aria-label="Status for ${esc(c.title)}" style="background:${subitemStatusSettings(t.list_id)[subitemStatusId(t.list_id,c)]?.color||'#c4c4c4'};color:#fff" ${disabled}>${subitemStatusOptions(t.list_id,c)}</select></td><td><div class="subitem-date-cell"><span>${c.due_date?esc(formatDate(c.due_date)):'—'}</span><input class="subitem-date-input" type="date" data-subfield="due_date" value="${esc(c.due_date||'')}" aria-label="Date for ${esc(c.title)}" ${disabled}></div></td></tr>`).join('')}</tbody>${disabled?'':`<tfoot><tr><td></td><td colspan="4"><form class="subitem-add" data-id="${t.id}"><span>+</span><input name="title" maxlength="500" placeholder="Add subitem" aria-label="Add subitem to ${esc(t.title)}" autocomplete="off" required><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr></tfoot>`}</table>${t.checklist.some(c=>c.archived_at)?`<button class="archived-subitems-button" data-action="show-archived-subitems">${t.checklist.filter(c=>c.archived_at).length} archived subitems</button>`:''} </div></td></tr>`;
+  return `<tr class="subitem-panel-row" data-id="${t.id}"><td></td><td colspan="${cols.length+2}"><div class="subitem-panel"><table class="subitem-table"><thead><tr><th class="subitem-check"><input type="checkbox" data-select-all-subitems="${t.id}" aria-label="Select all items in Subitems" ${t.checklist.filter(c=>!c.archived_at).length&&t.checklist.filter(c=>!c.archived_at).every(c=>selectedSubitems.has(subitemSelectionKey(t,c)))?'checked':''} ${disabled}></th>${["subitem","person","status","date"].map(key=>`<th><button class="editable-column" data-action="edit-column-name" data-column="${key}" data-list-id="${t.list_id}">${esc(columnTitleFor(t.list_id,key))}</button>${key==='status'?`<button class="icon-button subitem-status-settings" data-action="edit-subitem-status-labels" data-list-id="${t.list_id}" aria-label="Edit subitem status labels and colors">${icon('more')}</button>`:''}</th>`).join('')}</tr></thead><tbody>${t.checklist.map((c,i)=>c.archived_at?'':`<tr class="subitem-row ${selectedSubitems.has(subitemSelectionKey(t,c))?'selected':''}" data-subindex="${i}"><td><input type="checkbox" data-subitem="${i}" aria-label="Select ${esc(c.title)}" ${selectedSubitems.has(subitemSelectionKey(t,c))?'checked':''} ${disabled}></td><td><div class="subitem-name-cell"><input class="subitem-title-input" data-subfield="title" value="${esc(c.title)}" maxlength="500" aria-label="Subitem name" ${disabled}>${c.external_data&&c.external_data!=='{}'?`<button class="icon-button" data-action="subitem-fields" aria-label="Monday fields for ${esc(c.title)}">${icon('info')}</button>`:''}${`<button class="icon-button subitem-updates-button ${updatesFor(subitemUpdateKey(c),t.list_id).length?'has-updates':''}" data-action="show-subitem-updates" aria-label="Open updates for ${esc(c.title)} (${updatesFor(subitemUpdateKey(c),t.list_id).length})">${icon('message')}${updatesFor(subitemUpdateKey(c),t.list_id).length?`<span>${updatesFor(subitemUpdateKey(c),t.list_id).length}</span>`:''}</button>`}${disabled?'':`<button class="icon-button row-more subitem-more" data-action="subitem-menu" data-child-id="${esc(c.id)}" aria-label="Options for ${esc(c.title)}">${icon('more')}</button>`}</div></td>${Object.values(itemFieldCells(t,c,disabled)).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>${disabled?'':`<tfoot><tr><td></td><td colspan="4"><form class="subitem-add" data-id="${t.id}"><span>+</span><input name="title" maxlength="500" placeholder="Add subitem" aria-label="Add subitem to ${esc(t.title)}" autocomplete="off" required><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr></tfoot>`}</table>${t.checklist.some(c=>c.archived_at)?`<button class="archived-subitems-button" data-action="show-archived-subitems">${t.checklist.filter(c=>c.archived_at).length} archived subitems</button>`:''} </div></td></tr>`;
 }
 function customColumnCell(t,key,disabled){
   const column=customColumnsFor(t.list_id).find(c=>c.id===key);if(!column)return '';
+  if(column.type==='reactions')return reactionCell(t);
   const value=t.custom_values?.[key]||'',label=esc(column.name);
   if(column.type==='status')return `<button class="label-cell" data-action="custom-status-cell" data-column-id="${key}" style="background:${value?statusColorFor(t.list_id,value):'#c4c4c4'};color:#fff" aria-label="${label} for ${esc(t.title)}: ${value?esc(statusLabelFor(t.list_id,value)):'Blank'}" ${disabled}>${value?esc(statusLabelFor(t.list_id,value)):'—'}</button>`;
   if(column.type==='date')return `<input class="cell-input custom-column-input" type="date" data-custom-column="${key}" value="${esc(value)}" aria-label="${label} for ${esc(t.title)}" ${disabled}>`;
   return `<input class="cell-input custom-column-input" type="text" ${column.type==='number'?'inputmode="decimal"':''} data-custom-column="${key}" value="${esc(value)}" placeholder="—" maxlength="500" aria-label="${label} for ${esc(t.title)}" ${disabled}>`;
 }
+function reactionLabel(emoji){return customElements.get('daybook-emoji-picker')?.label(emoji)||data.reaction_choices?.[emoji]||emoji;}
 function reactionBadge({username,emoji}){
-  const label=username+' · '+data.reaction_choices[emoji];
+  const label=username+' · '+reactionLabel(emoji);
   return `<span class="reaction-badge" title="${esc(label)}" style="--person-color:${personColor(personIdentity(username))}"><span aria-hidden="true">${esc(emoji)}</span></span>`;
 }
 function reactionsOpen(task){
@@ -223,40 +237,36 @@ function reactionsOpen(task){
 function reactionCell(task){
   const reactions=task.reactions||[],canReact=reactionsOpen(task);
   if(!canReact && !reactions.length)return '';
-  const description=reactions.map(r=>r.username+' · '+data.reaction_choices[r.emoji]).join(', ');
+  const description=reactions.map(r=>r.username+' · '+reactionLabel(r.emoji)).join(', ');
   return `<button type="button" class="reaction-cell" data-action="item-reactions" aria-haspopup="dialog" aria-label="Reactions for ${esc(task.title)}" aria-description="${esc(description)}">${reactions.map(reactionBadge).join('')}${canReact?'<span class="reaction-add" title="Choose a reaction">'+icon('react')+'</span>':''}</button>`;
 }
 function reactionMenu(task){
-  const reactions=task.reactions||[],mine=reactions.find(r=>r.username===auth.username);
-  const choices=Object.entries(data.reaction_choices).map(([emoji,name])=>
-    `<button type="button" class="reaction-choice" data-action="set-reaction" data-emoji="${esc(emoji)}" aria-pressed="${mine?.emoji===emoji}" aria-label="${esc(name)}" title="${esc(name)}">${esc(emoji)}</button>`).join('');
-  const roster=reactions.map(r=>`<div class="reaction-author">${reactionBadge(r)}<span>${esc(r.username)}</span><span class="reaction-name">${esc(data.reaction_choices[r.emoji])}</span></div>`).join('');
-  const controls=reactionsOpen(task)?`<div class="menu-label">Your reaction</div><div class="reaction-choices">${choices}</div>${mine?menuItem('remove-reaction','Remove my reaction','close'):''}`:'';
-  return `<div class="reaction-menu" data-id="${esc(task.id)}" tabindex="-1">${controls}${roster?(controls?'<hr>':'')+'<div class="menu-label">Reactions</div>'+roster:''}</div>`;
+  const picker=reactionsOpen(task)?`<daybook-emoji-picker data-account="${esc(auth.username)}"></daybook-emoji-picker>`:'';
+  return `<div class="reaction-menu" data-id="${esc(task.id)}" tabindex="-1">${picker}<div class="reaction-details"></div></div>`;
 }
 function syncReactionMenu(){
   const menu=$('#popover .reaction-menu');
   if(!menu)return;
   const task=data.tasks.find(item=>item.id===menu.dataset.id);
-  if(!task || (!reactionsOpen(task) && !task.reactions?.length)){closePopover();return;}
-  const html=reactionMenu(task);
-  if(menu.outerHTML===html)return;
-  const focused=menu.contains(document.activeElement)?document.activeElement.dataset:null;
-  menu.outerHTML=html;
-  if(focused){
-    const buttons=Array.from(document.querySelectorAll('#popover .reaction-menu button'));
-    (buttons.find(b=>b.dataset.action===focused.action && b.dataset.emoji===focused.emoji)||buttons[0])?.focus({preventScroll:true});
+  if(!task || !customColumnsFor(task.list_id).some(c=>c.type==='reactions') || (!reactionsOpen(task) && !task.reactions?.length)){closePopover();return;}
+  const picker=menu.querySelector('daybook-emoji-picker');
+  if(Boolean(picker)!==reactionsOpen(task)){closePopover();return;}
+  const reactions=task.reactions||[],mine=reactions.find(r=>r.username===auth.username);
+  if(picker && picker.dataset.selected!==(mine?.emoji||'')){
+    picker.dataset.selected=mine?.emoji||'';
+    picker.selectReaction?.(mine?.emoji);
   }
+  const roster=reactions.map(r=>`<div class="reaction-author">${reactionBadge(r)}<span>${esc(r.username)}</span><span class="reaction-name">${esc(reactionLabel(r.emoji))}</span></div>`).join('');
+  const details=menu.querySelector('.reaction-details');
+  const html=(picker && mine?menuItem('remove-reaction','Remove my reaction','close'):'')+(roster?`<div class="menu-label">Reactions</div>${roster}`:'');
+  if(details.innerHTML!==html)details.innerHTML=html;
   if(popAnchor?.isConnected)positionPopover(popAnchor,$('#popover'));
 }
 function taskRow(t,cols) {
-  const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'', late=t.status!=='done'&&t.due_date&&t.due_date<data.today;
+  const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'';
   const canReorder=sort==='manual'&&layout==='table'&&groupBy==='group'&&!!listById(view)&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter;
   const cells={
-    reactions:reactionCell(t),
-    person:`<button class="person-cell" data-action="person-cell" aria-label="Assign ${esc(t.title)}" aria-description="${esc(t.assignee||'Unassigned')}" ${disabled}>${personAvatar(t.assignee)}</button>`,
-    status:`<button class="label-cell status-${t.status}" style="background:${statusColorFor(t.list_id,t.status)};color:#fff" data-action="status-cell" aria-label="Status for ${esc(t.title)}: ${esc(statusLabelFor(t.list_id,t.status))}" ${disabled}>${esc(statusLabelFor(t.list_id,t.status))}</button>`,
-    date:`<div class="date-cell ${late?'late':''}">${t.due_date?icon(t.status==='done'?'done':late?'clock':'calendar'):''}<span>${t.due_date?esc(formatDate(t.due_date)):'—'}</span><input type="date" data-field="due_date" value="${esc(t.due_date)}" min="1900-01-01" max="2200-12-31" aria-label="Date for ${esc(t.title)}" ${disabled}></div>`,
+    ...itemFieldCells(t,null,disabled),
     priority:`<button class="label-cell priority-${t.priority}" data-action="priority-cell" aria-label="Priority for ${esc(t.title)}: ${priorityNames[t.priority]}" ${disabled}>${t.priority==='none'?'—':priorityNames[t.priority]}</button>`,
     board:`<button class="board-cell" data-action="move-cell" ${disabled}>${esc(listById(t.list_id)?.name)}</button>`,
     quantity:`<input class="cell-input quantity-input" data-field="quantity" value="${esc(t.quantity)}" maxlength="100" aria-label="Quantity for ${esc(t.title)}" ${disabled}>`,
@@ -436,7 +446,7 @@ async function bulkSubitemAction(action){
 }
 function closePopover(){const p=$('#popover');if(p){p.hidden=true;p.innerHTML='';}popAnchor=null;}
 function positionPopover(anchor,p){const r=anchor.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-12))+'px';p.style.top=Math.max(8,Math.min(r.bottom+6,innerHeight-p.offsetHeight-12))+'px';}
-function showPopover(anchor,html){const p=$('#popover');popAnchor=anchor;p.setAttribute('aria-label',anchor.dataset?.action==='group-options'?'Group options':'Board options');p.innerHTML=html;p.hidden=false;positionPopover(anchor,p);$('button,input,select,a',p)?.focus();}
+function showPopover(anchor,html){const p=$('#popover');popAnchor=anchor;p.setAttribute('aria-label',anchor.dataset?.action==='group-options'?'Group options':'Board options');p.innerHTML=html;p.hidden=false;positionPopover(anchor,p);const mobilePicker=anchor.dataset?.action==='item-reactions' && matchMedia('(pointer: coarse)').matches;(mobilePicker?$('.reaction-menu',p):$('button,input,select,a',p))?.focus({preventScroll:true});}
 function menuItem(action,label,ic='list',extra=''){return `<button class="menu-item${ic==='trash'?' danger':''}" data-action="${action}" ${extra}>${icon(ic)}${label}</button>`;}
 function itemContextMenu(){return menuItem('copy-item-name','Copy name','notes')+menuItem('paste-item-name','Paste','notes')+menuItem('edit-pop','Open item','notes')+menuItem('open-item-tab','Open in new tab','arrow')+menuItem('copy-item-link','Copy item link','link')+'<hr>'+menuItem('move-pop','Move to','arrow')+menuItem('duplicate-pop','Duplicate','board')+menuItem('create-below','Create new item below','plus')+menuItem('add-subitem-pop','Add subitem','plus')+menuItem('convert-pop','Convert to subitem','group')+'<hr>'+menuItem('archive-pop','Archive','board')+menuItem('delete-pop','Delete item','trash');}
 function subitemContextMenu(){return menuItem('copy-subitem-name','Copy name','notes')+menuItem('rename-subitem','Rename','notes')+menuItem('duplicate-subitem','Duplicate subitem','board')+menuItem('move-subitem-pop','Move to parent','arrow')+menuItem('convert-subitem-item','Convert to item','group')+'<hr>'+menuItem('delete-subitem','Delete subitem','trash');}
@@ -446,10 +456,10 @@ function openParentPicker(kind){
   const paint=()=>{const q=$('#parent-search',small).value.toLowerCase();$('#parent-results',small).innerHTML=choices.filter(t=>t.title.toLowerCase().includes(q)).slice(0,50).map(t=>`<button data-action="choose-parent" data-parent-id="${t.id}" data-kind="${kind}">${esc(t.title)}${t.checklist.length?`<small>${t.checklist.length} subitems</small>`:''}</button>`).join('')||'<p class="hint">No matching items.</p>';};
   small.showModal();$('#parent-search',small).oninput=paint;paint();$('#parent-search',small).focus();
 }
-function assigneeMenu(task){
+function assigneeMenu(task,child=null){
   const names=listById(task.list_id)?.assignees||[];
   const choices=[['','Unassigned'],...names.map(name=>[name,name])];
-  return '<div class="menu-label">Assign a person</div>'+choiceMenu(choices,task.assignee,'set-person');
+  return '<div class="menu-label">Assign a person</div>'+choiceMenu(choices,(child||task).assignee,'set-person');
 }
 function syncAssigneePickers(previous){
   const before=new Map(previous.map(board=>[board.id,board.assignees]));
@@ -464,7 +474,10 @@ function syncAssigneePickers(previous){
     suggestions.innerHTML=board.assignees.map(name=>'<option value="'+esc(name)+'"></option>').join('');
     if(popAnchor?.dataset?.action==='person-cell' && popTask?.list_id===board.id){
       const focused=document.activeElement?.dataset.value;
-      showPopover(popAnchor,assigneeMenu(popTask));
+      const task=data.tasks.find(t=>t.id===popTask.id);
+      const child=task?.checklist.find(c=>c.id===popAnchor.dataset.childId);
+      if(!task || (popAnchor.dataset.childId && !child)){closePopover();continue;}
+      showPopover(popAnchor,assigneeMenu(task,child));
       Array.from($('#popover').querySelectorAll('[data-value]')).find(b=>b.dataset.value===focused)?.focus();
     }
   }
@@ -615,15 +628,16 @@ document.addEventListener('click',async event=>{
     if(a==='share-board')await openSharing(listById(b.dataset.listId));
     else if(a==='item-reactions'){
       if(popAnchor===b){closePopover();return;}
-      showPopover(b,reactionMenu(t));
+      showPopover(b,reactionMenu(t));syncReactionMenu();
       $('#popover').setAttribute('aria-label','Item reactions');
-      if(!reactionsOpen(t))$('#popover .reaction-menu').focus();
+      if(!reactionsOpen(t) || matchMedia('(pointer: coarse)').matches)$('#popover .reaction-menu').focus({preventScroll:true});
     }
     else if(a==='set-reaction' || a==='remove-reaction'){
       if(!t)return;
       const id=t.id,anchor=popAnchor;
       closePopover();anchor?.focus();
       await api('tasks/'+id+'/reaction','PATCH',{emoji:a==='remove-reaction'?null:b.dataset.emoji});
+      if(a==='set-reaction')customElements.get('daybook-emoji-picker')?.remember(auth.username,b.dataset.emoji);
       await pollLive();
     }
     else if(a==='open-invitation')openInvitation(data.invitations.find(i=>i.id===b.dataset.invite));
@@ -665,7 +679,7 @@ document.addEventListener('click',async event=>{
     else if(a==='group-collapse'){const group=data.groups.find(g=>g.id===b.dataset.groupId),key=view+'|'+group.name;collapsedGroups.has(key)?collapsedGroups.delete(key):collapsedGroups.add(key);closePopover();renderTasks();}
     else if(a==='group-move-up'||a==='group-move-down'){const group=data.groups.find(g=>g.id===b.dataset.groupId),ordered=orderedBoardGroups(group.list_id),index=ordered.findIndex(g=>g.id===group.id),target=ordered[index+(a==='group-move-up'?-1:1)];closePopover();if(target)await moveGroupTo(group.id,target.id,a==='group-move-down');}
     else if(a==='edit-column-name'){const list=listById(b.dataset.listId);if(list){let labels={};try{labels=JSON.parse(list.column_labels||'{}');}catch{}const key=b.dataset.column,custom=customColumnsFor(list.id);inlineRename(b,columnTitleFor(list.id,key),40,value=>api(`lists/${list.id}`,'PATCH',{version:list.version,...(custom.some(column=>column.id===key)?{custom_columns:custom.map(column=>column.id===key?{...column,name:value}:column)}:{column_labels:{...labels,[key]:value}})}));}}
-    else if(a==='column-options'){const listId=b.dataset.listId,key=b.dataset.column,custom=customColumnsFor(listId).find(column=>column.id===key),extra=`data-list-id="${listId}" data-column="${key}"`;showPopover(b,`<div class="menu-label">${esc(columnTitleFor(listId,key))}</div>`+menuItem('column-rename','Rename','notes',extra)+(custom?menuItem('column-type-menu','Change type','group',extra):'')+(key==='status'?menuItem('edit-status-labels','Edit labels and colors','flag',`data-list-id="${listId}"`):'')+(key==='item'?'':menuItem('column-hide','Hide column','eye',extra))+(custom?'<hr>'+menuItem('column-delete','Delete column','trash',extra):''));}
+    else if(a==='column-options'){const listId=b.dataset.listId,key=b.dataset.column,custom=customColumnsFor(listId).find(column=>column.id===key),extra=`data-list-id="${listId}" data-column="${key}"`;showPopover(b,`<div class="menu-label">${esc(columnTitleFor(listId,key))}</div>`+menuItem('column-rename','Rename','notes',extra)+(custom && custom.type!=='reactions'?menuItem('column-type-menu','Change type','group',extra):'')+(key==='status'?menuItem('edit-status-labels','Edit labels and colors','flag',`data-list-id="${listId}"`):'')+(key==='item'?'':menuItem('column-hide','Hide column','eye',extra))+(custom?'<hr>'+menuItem('column-delete','Delete column','trash',extra):''));}
     else if(a==='column-rename'){const listId=b.dataset.listId,key=b.dataset.column;closePopover();document.querySelector(`.board-table thead .editable-column[data-list-id="${listId}"][data-column="${key}"]`)?.click();}
     else if(a==='column-type-menu'){const listId=b.dataset.listId,key=b.dataset.column,current=customColumnsFor(listId).find(column=>column.id===key);showPopover(b,`<div class="menu-label">Change ${esc(current.name)} type</div>`+Object.entries({text:'Text',number:'Numbers',date:'Date',status:'Status'}).map(([type,name])=>menuItem('column-change-type',name+(current.type===type?' ✓':''),type==='date'?'calendar':type==='status'?'flag':'notes',`data-list-id="${listId}" data-column="${key}" data-type="${type}"`)).join(''));}
     else if(a==='column-change-type'){const list=listById(b.dataset.listId),columns=customColumnsFor(list.id),current=columns.find(column=>column.id===b.dataset.column);closePopover();if(current.type!==b.dataset.type){await api(`lists/${list.id}`,'PATCH',{version:list.version,custom_columns:columns.map(column=>column.id===current.id?{...column,type:b.dataset.type}:column)});await refresh();notify('Column type updated.');}}
@@ -696,11 +710,24 @@ document.addEventListener('click',async event=>{
     else if(a==='collapse-all'||a==='expand-all'){renderedGroups.forEach(g=>a==='collapse-all'?collapsedGroups.add(view+'|'+g.key):collapsedGroups.delete(view+'|'+g.key));closePopover();renderTasks();}
     else if(a==='status-cell'||a==='priority-cell'||a==='person-cell'||a==='move-cell'){
       popTask=t;popField=a;
-      showPopover(b,a==='status-cell'?'<div class="menu-label">Change status</div>'+choiceMenu(statusLabelsFor(t.list_id),t.status,'set-status',true,t.list_id)+'<hr>'+menuItem('edit-status-labels','Edit labels and colors','flag',`data-list-id="${t.list_id}"`):a==='priority-cell'?'<div class="menu-label">Change priority</div>'+choiceMenu(priorityNames,t.priority,'set-priority',true):a==='person-cell'?assigneeMenu(t):'<div class="menu-label">Move to board</div>'+choiceMenu(Object.fromEntries(data.lists.filter(l=>!l.deleted_at).map(l=>[l.id,l.name])),t.list_id,'set-board'));
+      const child=b.hasAttribute('data-child-id')?t.checklist.find(c=>c.id===b.dataset.childId):null;
+      if(a==='status-cell'){
+        const settings=child?subitemStatusSettings(t.list_id):boardStatusSettings(t.list_id);
+        const current=child?(child.status_blank?'':subitemStatusId(t.list_id,child)):t.status;
+        const choices=Object.entries(settings).map(([id,entry])=>`<button class="color-choice" style="background:${esc(entry.color)};color:white" data-action="set-status" data-value="${esc(id)}">${esc(entry.label)}${id===current?icon('check'):''}</button>`).join('');
+        const clear=child?menuItem('set-status','Blank','close','data-value=""'):'';
+        showPopover(b,'<div class="menu-label">Change status</div>'+choices+clear+'<hr>'+menuItem(child?'edit-subitem-status-labels':'edit-status-labels','Edit labels and colors','flag',`data-list-id="${t.list_id}"`));
+      }else showPopover(b,a==='priority-cell'?'<div class="menu-label">Change priority</div>'+choiceMenu(priorityNames,t.priority,'set-priority',true):a==='person-cell'?assigneeMenu(t,child):'<div class="menu-label">Move to board</div>'+choiceMenu(Object.fromEntries(data.lists.filter(l=>!l.deleted_at).map(l=>[l.id,l.name])),t.list_id,'set-board'));
     }
     else if(a==='custom-status-cell'){popTask=t;popField=b.dataset.columnId;showPopover(b,'<div class="menu-label">'+esc(columnTitleFor(t.list_id,popField))+'</div>'+choiceMenu({'':'Blank',...statusLabelsFor(t.list_id)},t.custom_values?.[popField]||'','set-custom-status',true,t.list_id)+'<hr>'+menuItem('edit-status-labels','Edit labels and colors','flag',`data-list-id="${t.list_id}"`));}
     else if(a==='set-custom-status'){const task=popTask,key=popField,value=b.dataset.value;closePopover();await changeTask(task,{custom_values:{...task.custom_values,[key]:value}});}
+    else if((a==='set-status'||a==='set-person') && popAnchor?.hasAttribute('data-child-id')){
+      const childId=popAnchor.dataset.childId,task=popTask,value=b.dataset.value;
+      const change=a==='set-person'?{assignee:value}:{status:value||'todo',done:subitemStatusSettings(task.list_id)[value]?.done===true,status_blank:!value,status_touched:true};
+      closePopover();await changeTask(task,{checklist:task.checklist.map(child=>child.id===childId?{...child,...change}:child)});
+    }
     else if(['set-status','set-priority','set-person','set-board'].includes(a)){const task=popTask,value=b.dataset.value,changes=a==='set-status'?{status:value}:a==='set-priority'?{priority:value}:a==='set-person'?{assignee:value}:{list_id:value,category:'',checklist:task.checklist.map(c=>Object.hasOwn(statusLabelsFor(value),c.status||'todo')?c:{...c,status:'todo',done:false}),...(!Object.hasOwn(statusLabelsFor(value),task.status)?{status:'todo'}:{})};closePopover();await changeTask(task,changes);}
+    else if(a==='subitem-menu'){popTask=t;popSubIndex=t.checklist.findIndex(c=>c.id===b.dataset.childId);if(popSubIndex>=0)showPopover(b,subitemContextMenu());}
     else if(a==='item-menu'){popTask=t;popSubIndex=-1;showPopover(b,itemContextMenu());}
     else if(a==='edit-pop'){closePopover();openEditor(popTask);}
     else if(a==='copy-item-name'||a==='copy-subitem-name'){await navigator.clipboard.writeText(a==='copy-item-name'?popTask.title:popTask.checklist[popSubIndex].title);closePopover();notify('Name copied.');}
@@ -735,7 +762,7 @@ document.addEventListener('click',async event=>{
     else if(a==='set-sort'){sort=b.dataset.value;closePopover();render();}
     else if(a==='group-menu')showPopover(b,'<div class="menu-label">Group items by</div>'+choiceMenu({group:'Board groups',status:'Status',board:'Board'},groupBy,'set-group'));
     else if(a==='set-group'){groupBy=b.dataset.value;layout='table';closePopover();render();}
-    else if(a==='add-column-menu'){showPopover(b,'<div class="menu-label">Add a column</div>'+Object.entries({text:'Text',number:'Numbers',date:'Date',status:'Status'}).map(([type,name])=>menuItem('add-column-type',name,type==='date'?'calendar':type==='status'?'flag':'notes',`data-list-id="${b.dataset.listId}" data-type="${type}"`)).join('')+'<hr>'+menuItem('hide-menu','Show or hide columns','eye',`data-list-id="${b.dataset.listId}"`));}
+    else if(a==='add-column-menu'){showPopover(b,'<div class="menu-label">Add a column</div>'+Object.entries({text:'Text',number:'Numbers',date:'Date',status:'Status',reactions:'Reactions'}).filter(([type])=>type!=='reactions'||!customColumnsFor(b.dataset.listId).some(c=>c.type==='reactions')).map(([type,name])=>menuItem('add-column-type',name,type==='reactions'?'react':type==='date'?'calendar':type==='status'?'flag':'notes',`data-list-id="${b.dataset.listId}" data-type="${type}"`)).join('')+'<hr>'+menuItem('hide-menu','Show or hide columns','eye',`data-list-id="${b.dataset.listId}"`));}
     else if(a==='add-column-type')openAddColumn(b.dataset.listId,b.dataset.type);
     else if(a==='hide-menu'){const listId=b.dataset.listId||automationBoardInView();showPopover(b,'<div class="menu-label">Visible columns</div>'+[...Object.entries(columns),...customColumnsFor(listId).map(c=>[c.id,c.name])].map(([id,name])=>`<label class="column-option"><input type="checkbox" data-column="${id}" ${hiddenColumns.has(id)?'':'checked'}>${esc(name)}</label>`).join(''));document.querySelectorAll('#popover input[data-column]').forEach(c=>c.onchange=()=>{c.checked?hiddenColumns.delete(c.dataset.column):hiddenColumns.add(c.dataset.column);rememberPreferences();renderTasks();});}
     else if(a==='clear-filters'){statusFilter='';priorityFilter='';personFilter='';search='';closePopover();render();}
@@ -778,6 +805,9 @@ document.addEventListener('contextmenu',event=>{
   showPopover({getBoundingClientRect:()=>({left:event.clientX,bottom:event.clientY})},popSubIndex>=0?subitemContextMenu():itemContextMenu());
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
-window.addEventListener('resize',closePopover);
+window.addEventListener('resize',()=>{
+  if(popAnchor?.isConnected && $('#popover daybook-emoji-picker'))positionPopover(popAnchor,$('#popover'));
+  else closePopover();
+});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && auth){startLive();pollLive();}});
 init();
