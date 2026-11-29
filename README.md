@@ -123,6 +123,8 @@ npm start
 
 The development server binds to `127.0.0.1:8098`. `npm test` runs the persistence, import, automation, and authentication tests; `npm run check` checks the JavaScript syntax. Node's built-in SQLite module may print an experimental warning on some Node 24 releases.
 
+With Playwright and Chrome installed, run `node --test test/browser/shared-items.test.mjs` to check item creation across two signed-in browsers.
+
 ## Scope
 
 Every signed-in member can create a private board using **Add board**. The creator owns the board and manages its invitations, permissions, and Trash. The sidebar lists **My boards** and **Shared with me**. The workspace owner also manages accounts and imports data into their own boards. Monday webhooks, email/push notifications, and time tracking are outside the current scope.
