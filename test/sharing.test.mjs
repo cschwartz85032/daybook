@@ -93,6 +93,16 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   const friendId = await invite(viewer,'friend');
   assert.equal((await accept(friend,friendId)).status,200);
   const pendingId = await invite(viewer,'pending');
+  const roster=async(actor,id,resource='data')=>(await (await actor(resource)).json()).lists.find(b=>b.id===id)?.assignees;
+  await t.test('owners and editors can assign all active members of the item’s board',async()=>{
+    const expected=['editor','friend','owner','viewer'];
+    assert.deepEqual(await roster(owner,shared.id),expected);
+    assert.deepEqual(await roster(editor,shared.id),expected);
+    assert.deepEqual(await roster(owner,privateBoard.id),['owner']);
+    assert.equal(await roster(editor,privateBoard.id),undefined);
+    assert.equal(await roster(viewer,shared.id),undefined);
+    assert.equal(await roster(owner,shared.id,'export'),undefined);
+  });
   assert.deepEqual((await (await viewer(members)).json()).map(p=>p.id),[pendingId]);
   assert.deepEqual(await (await editor(members)).json(),[]);
 
@@ -127,6 +137,7 @@ test('named board invitations, scoped data, delegated roles, and live revocation
   assert.equal((await editor('tasks/'+task.id+'/updates','POST',{text_body:'Edit'})).status,403);
   const removal=await owner(members+'/'+viewerId,'PATCH',{remove:true});
   assert.equal(removal.status,200);
+  assert.deepEqual(await roster(owner,shared.id),['editor','friend','owner']);
   assert.deepEqual(new Set((await removal.json()).removed_ids),new Set([viewerId,pendingId]));
   assert.equal(await saved(viewer),null);
   assert.equal((await remember(viewer,shared.id)).status,404);
