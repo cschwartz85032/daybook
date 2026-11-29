@@ -1,3 +1,5 @@
+import { publicSignup, createFirstBoard, firstBoardColumns } from './lib/signup.mjs';
+import { signupVerifier } from './lib/twilio/verify.mjs';
 import { boardAccess } from './lib/sharing.mjs';
 import { installLiveJournal,liveUpdates } from './lib/live.mjs';
 import { twilioProvider } from './lib/twilio/provider.mjs';
@@ -23,6 +25,7 @@ export function createApp(options = {}) {
   if (publicUrl.search || publicUrl.hash || publicUrl.username || publicUrl.password) throw new Error('PUBLIC_URL must contain only an origin and optional path.');
   const base = publicUrl.pathname.replace(/\/$/, '');
   const smsProvider = options.smsProvider === undefined ? twilioProvider() : options.smsProvider;
+  const verifier=options.verifier===undefined?signupVerifier():options.verifier;
   const mailer = options.mailer === undefined ? sesMailer() : options.mailer;
   const dbPath=options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite');
   const store = openStore(dbPath, options.timeZone || process.env.APP_TIMEZONE || 'America/Phoenix');
@@ -31,7 +34,7 @@ export function createApp(options = {}) {
   const programDir=resolve(dirname(dbPath),'sms-program');
   const programPages=['terms','privacy','invitations'];
   const hasProgram=programPages.every(page=>existsSync(resolve(programDir,page+'.html')));
-  const serverSmsOnly=existsSync(programDir);
+  const serverSmsOnly=existsSync(programDir) || Boolean(verifier);
   const disclosure=smsDisclosure(publicUrl,hasProgram);
   const operatorFile=resolve(programDir,'operator.txt');
   const operator=existsSync(operatorFile)?readFileSync(operatorFile,'utf8').trim():'';
@@ -56,7 +59,7 @@ export function createApp(options = {}) {
   const cookie = (value, maxAge) => `${cookieName}=${value}; Path=${base || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${publicUrl.protocol === 'https:' ? '; Secure' : ''}`;
   const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/sharing.js',['sharing.js','text/javascript; charset=utf-8']], ['/live.js',['live.js','text/javascript; charset=utf-8']], ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']], ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]].map(([url, [file, type]]) => [url, { body: readFileSync(resolve(root, 'public', file)), type }]));
   const maxBody = 8 * 1024 * 1024;
-  for(const file of ['emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
+  for(const file of ['signup.js','emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
     staticFiles.set('/'+file,{body:readFileSync(resolve(root,'public',file)),type:'text/javascript; charset=utf-8'});
   }
   if (hasProgram) {
@@ -117,10 +120,10 @@ export function createApp(options = {}) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
     res.end(JSON.stringify(data));
   };
-  function limit(key, maximum) {
+  function limit(key, maximum, message='Too many sign-in attempts. Try again in 15 minutes.') {
     const now = Date.now();
     const row = store.get('SELECT * FROM login_attempts WHERE key=?', key);
-    if (row && row.reset_at > now && row.count >= maximum) throw new InputError('Too many sign-in attempts. Try again in 15 minutes.', 429);
+    if (row && row.reset_at > now && row.count >= maximum) throw new InputError(message,429);
     store.run('INSERT INTO login_attempts(key,count,reset_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=?,reset_at=?', key, now + 900000, row && row.reset_at > now ? row.count + 1 : 1, row && row.reset_at > now ? row.reset_at : now + 900000);
   }
   let activeLogins = 0;
@@ -130,6 +133,7 @@ export function createApp(options = {}) {
     store.run('INSERT INTO sessions VALUES(?,?,?,?)', digest(raw), userId, csrf, Date.now()+30*86400000);
     return {csrf,headers:{'Set-Cookie':cookie(raw,30*86400)}};
   }
+  const signup=publicSignup(store,{mailer,verifier,limit,newSession});
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -160,9 +164,24 @@ export function createApp(options = {}) {
         return;
       }
       if (method !== 'GET' && req.headers.origin !== publicUrl.origin) throw new InputError('Request origin rejected.', 403);
+      if (method==='POST' && (path==='/api/signup/start' || path==='/api/signup/verify')) {
+        if (session(req)) throw new InputError('Sign out before creating another account.',409);
+        const input=await body(req);
+        const ip=String(process.env.TRUST_PROXY==='1' ? req.headers['x-real-ip'] || req.socket.remoteAddress : req.socket.remoteAddress);
+        if (path.endsWith('/start')) { send(res,200,await signup.start(input,ip)); return; }
+        if (activeLogins>=3) throw new InputError('Please try again shortly.',429);
+        activeLogins++;
+        try {
+          const {username,login}=await signup.finish(input,ip);
+          send(res,201,{username,csrf:login.csrf},login.headers);
+        } finally { activeLogins--; }
+        return;
+      }
       const entry = path.match(/^\/api\/invitations\/([a-z0-9-]+)\/(entry|activate)$/i);
       if (entry && entry[2]==='entry' && method==='GET') {
-        send(res,200,{needs_setup:Boolean(pendingInvitation(store,entry[1])?.needs_setup)}); return;
+        const invitation=pendingInvitation(store,entry[1]);
+        const enabled=contactAddress(invitation?.username)?.kind==='sms'?verifier:mailer;
+        send(res,200,{needs_setup:Boolean(invitation?.needs_setup),...(invitation?.needs_setup && enabled?{public_signup:true}:{})}); return;
       }
       if (entry && entry[2]==='activate' && method==='POST') {
         if (session(req)) throw new InputError('Sign out before setting up another account.',409);
@@ -209,6 +228,7 @@ export function createApp(options = {}) {
       if (!auth) throw new InputError('Please sign in.', 401);
       if (method !== 'GET' && req.headers['x-csrf-token'] !== auth.csrf) throw new InputError('Your session changed. Refresh and try again.', 403);
       const access = boardAccess(store, auth.user_id);
+      const allowManualSetup=access.workspaceOwner || (!mailer && !verifier);
       if (method==='GET' && path==='/api/live') {live.subscribe(req,res,auth.user_id,url);return;}
       if (method==='GET' && path==='/api/live/check') {
         send(res,200,live.changes(auth.user_id,Number(url.searchParams.get('since')),url.searchParams.get('scope')));return;
@@ -242,8 +262,12 @@ export function createApp(options = {}) {
       if (path === '/api/logout' && method === 'POST') { store.run('DELETE FROM sessions WHERE token_hash=?', auth.token_hash); send(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); return; }
       if (path === '/api/data' && method === 'GET') {
         if (access.workspaceOwner) store.runScheduledAutomations();
-        send(res,200,{...live.snapshot(auth.user_id),live_session:auth.csrf,sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
+        const setup=store.get('SELECT completed FROM signup_accounts WHERE user_id=?',auth.user_id);
+        send(res,200,{...live.snapshot(auth.user_id),first_board_columns:setup?.completed===0?firstBoardColumns:null,live_session:auth.csrf,manual_setup_allowed:allowManualSetup,sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
           sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure,reaction_choices:favorites}); return;
+      }
+      if (method==='POST' && path==='/api/signup/first-board') {
+        send(res,200,createFirstBoard(store,auth.user_id,input)); return;
       }
       if (path === '/api/preferences/last-board' && method === 'PATCH') {
         access.board(input.list_id,'open');
@@ -262,6 +286,7 @@ export function createApp(options = {}) {
       const codeRoute = path.match(/^\/api\/lists\/([a-z0-9-]+)\/members\/([a-z0-9-]+)\/setup-code$/i);
       if (method==='POST' && codeRoute) {
         access.board(codeRoute[1],'owner');
+        if (!allowManualSetup) throw new InputError('Send the invitation link so the recipient can verify their contact.',409);
         const pending=pendingInvitation(store,codeRoute[2]);
         if (mailer && pending?.list_id===codeRoute[1] && contactAddress(pending.username)?.kind==='email') throw new InputError('Use Resend to email a setup code to this recipient.',409);
         if (pending?.list_id===codeRoute[1] && mobileAccount(pending.username) &&
@@ -274,7 +299,10 @@ export function createApp(options = {}) {
         const allowed=access.board(boardId,'share');
         const pending=pendingInvitation(store,id);
         if (pending?.list_id!==boardId || (allowed.role!=='owner' && (pending.invited_by!==auth.user_id || (pending.role==='edit' && allowed.role!=='edit')))) throw new InputError('Invitation unavailable.',404);
-        if (channel==='email') send(res,200,{email:await emails.send(boardId,id)});
+        if (channel==='email') {
+          if (!access.workspaceOwner) limit('invite-email:'+auth.user_id,30,'Email invitation limit reached. Try again in 15 minutes.');
+          send(res,200,{email:await emails.send(boardId,id)});
+        }
         else send(res,200,await texts.send(boardId,id,auth,input.sms_consent));
         return;
       }
@@ -293,6 +321,7 @@ export function createApp(options = {}) {
           send(res,200,people); return;
         }
         if (!member && method === 'POST') {
+          if (mailer && !access.workspaceOwner && contactAddress(input.contact??input.username)?.kind==='email') limit('invite-email:'+auth.user_id,30,'Email invitation limit reached. Try again in 15 minutes.');
           const result=access.invite(id,input,Boolean(smsProvider));
           const pending=pendingInvitation(store,result.id);
           if (mailer && contactAddress(pending?.username)?.kind==='email') result.email=await emails.send(id,result.id);
@@ -303,7 +332,7 @@ export function createApp(options = {}) {
               result.sms={state:'limited',reason:error.message};
             }
           } else if (serverSmsOnly && mobileAccount(pending?.username)) result.sms={state:'unsent'};
-          else if (result.needs_setup && access.board(id).role==='owner') result.setup=issueSetupCode(store,id,result.id);
+          else if (allowManualSetup && result.needs_setup && access.board(id).role==='owner') result.setup=issueSetupCode(store,id,result.id);
           send(res,201,result); return;
         }
         if (member && method === 'PATCH') { send(res,200,{ok:true,...access.manage(id,member,input)}); return; }

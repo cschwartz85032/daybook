@@ -88,7 +88,7 @@ function memberRow(person,owner) {
   const serverEmail=Boolean(person.email);
   const paused=pending && serverText && !data.sms_enabled;
   const contact=phone || person.username.includes('@');
-  const ownerNeeded=pending && !serverText && !serverEmail && contact && person.needs_setup && !owner;
+  const ownerNeeded=pending && !serverText && !serverEmail && contact && person.needs_setup && (!owner || !data.manual_setup_allowed);
   const delivery=serverText?'text':serverEmail?'email':'draft';
   const removeLabel=pending?'Cancel invitation':'Remove access';
   return `<form class="share-person" data-member="${esc(person.id)}" aria-label="Manage ${esc(person.username)}">
@@ -107,7 +107,7 @@ function memberRow(person,owner) {
     ${person.sms || paused?`<p class="share-status" data-text-status role="status">${esc([person.sms && textStatus(person.sms),paused && 'SMS is waiting for sender registration.'].filter(Boolean).join(' '))}</p>`:''}
     ${pending && phone && data.sms_enabled?smsConfirmation():''}
     ${serverEmail?`<p class="share-status" data-email-status role="status">${esc(emailStatus(person.email))}</p>`:''}
-    ${ownerNeeded?'<p class="share-status">The board owner can resend this first-time setup invitation.</p>':''}
+    ${ownerNeeded?'<p class="share-status">Share the invitation link so the recipient can set up their account.</p>':''}
     <div data-draft></div>
     <div class="form-error" role="alert"></div></form>`;
 }
@@ -129,7 +129,7 @@ async function openSharing(board, issued, previousForm) {
       <div class="share-invite-actions">${owner?sharingCheckbox(false):''}<button class="primary" type="submit">${icon('plus')}Invite</button></div>
       <div class="form-error" role="alert"></div></form>
     ${issued?`<section class="invite-ready" data-issued="${esc(issued.id)}" role="status"><strong>Invitation for ${esc(issued.contact)}</strong>
-      ${issued.email?`<p>${esc(emailStatus(issued.email))}</p>`:issued.sms?`<p>${esc(textStatus(issued.sms))}</p>`:issued.setup?setupDelivery(board,issued.id,issued.setup):issued.needs_setup?'<p>The board owner can send the setup code from People with access.</p>':''}
+      ${issued.email?`<p>${esc(emailStatus(issued.email))}</p>`:issued.sms?`<p>${esc(textStatus(issued.sms))}</p>`:issued.setup?setupDelivery(board,issued.id,issued.setup):issued.needs_setup?'<p>Share the invitation link so the recipient can set up their account.</p>':''}
       ${deliveryButtons(issued.id)}</section>`:''}
     ${owner || people.length?`<section class="share-people"><div class="automation-section-head"><h3>${owner?'People with access':'Your pending invitations'}</h3>
       ${data.sms_enabled && people.some(person=>person.sms)?'<button class="quiet-link" type="button" data-refresh-status>Refresh text status</button>':''}</div>
@@ -269,6 +269,7 @@ function openInvitation(invite) {
 
 function openRequestedContent() {
   const query = new URLSearchParams(location.search);
+  if (data.first_board_columns) { showFirstBoard(); return; }
   const invitation = data.invitations.find(i=>i.id===query.get('invite'));
   const requestedBoard=listById(query.get('board'));
   const task=data.tasks.find(t=>t.id===query.get('item'));
@@ -294,9 +295,10 @@ function openRequestedContent() {
 
 async function showSignInOrSetup() {
   renderLogin();
+  if (new URLSearchParams(location.search).has('signup')) { openSignup(); return; }
   const id=new URLSearchParams(location.search).get('invite');
   if (!id || !/^[a-z0-9-]{1,80}$/i.test(id)) return;
-  const {needs_setup}=await api(`invitations/${id}/entry`);
+  const {needs_setup,public_signup}=await api(`invitations/${id}/entry`);
   if (!needs_setup || !$('#login-form')) return;
   $('.login-main').innerHTML=`<form id="setup-account" class="login-form"><h2>Set up your Daybook account</h2>
     <p>Use the contact and setup code from your invitation.</p>
@@ -304,7 +306,8 @@ async function showSignInOrSetup() {
     <label class="field">Setup code<input name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="32" required></label>
     <label class="field">Choose a password<input name="password" type="password" minlength="14" maxlength="1024" autocomplete="new-password" required></label>
     <small>Use at least 14 characters.</small><div class="form-error" role="alert"></div>
-    <button class="primary" type="submit">Create account and open board</button><button type="button" class="quiet-link" id="existing-signin">Sign in to an existing account</button></form>`;
+    <button class="primary" type="submit">Create account and open board</button>${public_signup?'<button type="button" class="quiet-link signup-link" id="verify-invite-contact">Verify my email or mobile number</button>':''}<button type="button" class="quiet-link signup-link" id="existing-signin">Sign in to an existing account</button></form>`;
+  if (public_signup) $('#verify-invite-contact').onclick=openSignup;
   $('#existing-signin').onclick=renderLogin;
   const form=$('#setup-account');
   form.elements.contact.focus();
