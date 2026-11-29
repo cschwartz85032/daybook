@@ -10,7 +10,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync } from '
 import { randomUUID } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openStore, InputError } from './lib/store.mjs';
+import { openStore, InputError, REACTIONS } from './lib/store.mjs';
 import { token, digest, passwordHash, verifyPassword } from './lib/auth.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -238,7 +238,7 @@ export function createApp(options = {}) {
       if (path === '/api/data' && method === 'GET') {
         if (access.workspaceOwner) store.runScheduledAutomations();
         send(res,200,{...live.snapshot(auth.user_id),live_session:auth.csrf,sms_enabled:Boolean(smsProvider),sms_program:hasProgram,server_sms_only:serverSmsOnly,
-          sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure}); return;
+          sms_consent_notice:smsConsentNotice,sms_disclosure:disclosure,reaction_choices:REACTIONS}); return;
       }
       if (path === '/api/preferences/last-board' && method === 'PATCH') {
         access.board(input.list_id,'open');
@@ -314,6 +314,7 @@ export function createApp(options = {}) {
       const taskRoute = path.match(/^\/api\/tasks\/([a-z0-9-]+)(?:\/(.*))?$/i);
       if (taskRoute) {
         const [,id,action] = taskRoute;
+        if(action==='reaction' && method==='PATCH') {send(res,200,access.setReaction(id,input?.emoji));return;}
         const task = store.findTask(id);
         access.board(task?.list_id,'edit');
         if (method === 'PATCH' && !action) {
