@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { openStore } from '../lib/store.mjs';
 import { passwordHash, token } from '../lib/auth.mjs';
+import {loginAccount,renameIdentity} from '../lib/account-identity.mjs';
 import { contactAddress } from '../lib/contact.mjs';
 
 export async function setAccount(dbPath, username, password, { member = false } = {}) {
@@ -14,15 +15,16 @@ export async function setAccount(dbPath, username, password, { member = false } 
     const salt = token(); const hash = await passwordHash(password, salt);
     store.transaction(() => {
       const owner = store.get('SELECT user_id FROM workspace_owner');
-      const exact = store.get('SELECT id FROM users WHERE username=?',username);
-      if (!exact && member && address) username=address;
-      const existing = exact || store.get('SELECT id FROM users WHERE username=?',username);
+      const existing=loginAccount(store,username);
+      if (!existing && address) username=address;
       if (member && !owner) throw new Error('Create the owner account first.');
       if (member && existing?.id === owner?.user_id) throw new Error('Use the owner account command for this username.');
-      if (!member && existing && existing.id !== owner?.user_id) throw new Error('That username belongs to a member.');
-      const id = (member ? existing?.id : owner?.user_id) || randomUUID();
-      store.run(`INSERT INTO users(id,username,salt,password_hash) VALUES(?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash`,id,username,salt,hash);
+      if (!member && owner && existing && existing.id!==owner.user_id) throw new Error('That username belongs to a member.');
+      const id=existing?.id || (!member && owner?.user_id) || randomUUID();
+      if (existing || (!member && owner)) {
+        if (!existing) renameIdentity(store,id,username);
+        store.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',salt,hash,id);
+      } else store.run('INSERT INTO users(id,username,salt,password_hash) VALUES(?,?,?,?)',id,username,salt,hash);
       if (!member && !owner) {
         store.run('INSERT INTO workspace_owner VALUES(1,?)',id);
         store.run('UPDATE lists SET owner_id=? WHERE owner_id IS NULL',id);

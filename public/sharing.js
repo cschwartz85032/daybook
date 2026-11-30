@@ -83,19 +83,19 @@ function emailStatus(state) {
 function memberRow(person,owner) {
   const pending=person.state==='pending';
   const permission=person.role==='edit'?'Edit':'View';
-  const phone=isMobileContact(person.username);
+  const phone=person.delivery_kind==='sms';
   const serverText=phone && (data.sms_enabled || data.server_sms_only);
   const serverEmail=Boolean(person.email);
   const paused=pending && serverText && !data.sms_enabled;
-  const contact=phone || person.username.includes('@');
+  const contact=serverText || serverEmail || (phone && isMobileContact(person.username)) || (person.delivery_kind==='email' && person.username.includes('@'));
   const ownerNeeded=pending && !serverText && !serverEmail && contact && person.needs_setup && (!owner || !data.manual_setup_allowed);
   const delivery=serverText?'text':serverEmail?'email':'draft';
   const removeLabel=pending?'Cancel invitation':'Remove access';
   return `<form class="share-person" data-member="${esc(person.id)}" aria-label="Manage ${esc(person.username)}">
     <div class="share-person-line"><div class="share-person-name">
       ${personAvatar(person.username)}
-      <span class="share-identity"><strong>${esc(person.username)}</strong>
-        <small>${pending?'Pending invitation':'Invited by '+esc(person.inviter)}</small></span></div>
+      <span class="share-identity"><strong>${esc(displayName(person.username))}</strong>
+        <small>${displayName(person.username)!==person.username?esc(person.username)+' · ':''}${pending?'Pending invitation':'Invited by '+esc(displayName(person.inviter))}</small></span></div>
       <div class="share-row-controls">
         ${owner?roleChoices(person.role,true,'Permission for '+person.username)+sharingCheckbox(person.sharing):`<span class="share-role">${permission}</span>`}
         <div class="share-row-actions">
@@ -133,7 +133,7 @@ async function openSharing(board, issued, previousForm) {
       ${deliveryButtons(issued.id)}</section>`:''}
     ${owner || people.length?`<section class="share-people"><div class="automation-section-head"><h3>${owner?'People with access':'Your pending invitations'}</h3>
       ${data.sms_enabled && people.some(person=>person.sms)?'<button class="quiet-link" type="button" data-refresh-status>Refresh text status</button>':''}</div>
-      ${owner?`<div class="share-person-line share-owner">${personAvatar(auth.username)}<strong>${esc(auth.username)}</strong><span class="share-role">Owner</span></div>`:''}
+      ${owner?`<div class="share-person-line share-owner">${personAvatar(auth.username)}<strong>${esc(displayName(auth.username))}</strong><span class="share-role">Owner</span></div>`:''}
       ${people.map(person=>memberRow(person,owner)).join('')}
       </section>`:''}</div>`;
   if (!dialog.open) dialog.showModal();

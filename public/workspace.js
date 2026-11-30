@@ -97,7 +97,7 @@ function render() {
       <nav class="nav primary-nav"><button class="nav-button ${view==='all'?'active':''}" data-view="all">${icon('home')}<span>All boards</span></button><button class="nav-button ${view==='today'?'active':''}" data-view="today">${icon('person')}<span>My work</span><span class="nav-count">${open.filter(t=>t.due_date && t.due_date<=data.today).length}</span></button></nav>
       <div class="sidebar-section"><div class="nav-label">${icon('chevron')}<span>Favorites</span></div><nav class="nav">${favoriteBoards.length?favoriteBoards.map(boardNav).join(''):'<div class="sidebar-hint">Star a board to find it here.</div>'}</nav></div>
       <div class="workspace-section"><div class="nav-label"><span>Workspaces</span><button class="icon-button" data-action="add-list" aria-label="Add board">${icon('plus')}</button></div><div class="workspace-switcher"><span class="workspace-avatar">M<span>⌂</span></span><strong>Main workspace</strong><span class="workspace-lock">${icon('lock')}</span></div><div class="sidebar-search">${icon('search')}<input id="board-search" placeholder="Search boards" aria-label="Search boards"></div>${boardSection('My boards',true)}${boardSection('Shared with me',false)}${(data.invitations||[]).map(i=>`<button class="nav-button" data-action="open-invitation" data-invite="${i.id}">${icon('person')}<span>Invitation · ${esc(i.name)}</span></button>`).join('')}<button class="nav-button add-board" data-action="add-list">${icon('plus')}<span>Add board</span></button></div>
-      <div class="sidebar-bottom"><nav class="nav"><button class="nav-button ${view==='upcoming'?'active':''}" data-view="upcoming">${icon('calendar')}<span>Upcoming</span></button><button class="nav-button ${view==='completed'?'active':''}" data-view="completed">${icon('done')}<span>Completed</span></button><button class="nav-button ${view==='archived'?'active':''}" data-view="archived">${icon('board')}<span>Archived</span></button><button class="nav-button ${view==='trash'?'active':''}" data-view="trash">${icon('trash')}<span>Trash</span></button></nav><div class="workspace-owner">${personAvatar(auth.username)}<span>${esc(auth.username)}<small>Personal workspace</small></span><button class="icon-button" data-action="account" aria-label="Workspace account">${icon('more')}</button></div></div>
+      <div class="sidebar-bottom"><nav class="nav"><button class="nav-button ${view==='upcoming'?'active':''}" data-view="upcoming">${icon('calendar')}<span>Upcoming</span></button><button class="nav-button ${view==='completed'?'active':''}" data-view="completed">${icon('done')}<span>Completed</span></button><button class="nav-button ${view==='archived'?'active':''}" data-view="archived">${icon('board')}<span>Archived</span></button><button class="nav-button ${view==='trash'?'active':''}" data-view="trash">${icon('trash')}<span>Trash</span></button></nav><div class="workspace-owner">${personAvatar(auth.username)}<span>${esc(displayName(auth.username))}<small>Personal workspace</small></span><button class="icon-button" data-action="account" aria-label="Workspace account">${icon('more')}</button></div></div>
     </aside><button class="sidebar-scrim" data-action="menu" aria-label="Close navigation"></button>
     <main class="main"><header class="board-header"><div class="breadcrumb">Main workspace ${icon('chevron')} ${esc(title)}</div><div class="board-heading"><div class="board-title">${currentList?`<h1><button class="editable-heading" data-action="edit-board-name" data-list-id="${currentList.id}">${esc(title)}</button></h1>`:`<h1>${esc(title)}</h1>`}${currentList?`<button class="icon-button favorite ${favorites.has(view)?'starred':''}" data-action="favorite" aria-label="${favorites.has(view)?'Remove from':'Add to'} favorites" aria-pressed="${favorites.has(view)}">${icon('star')}</button>`:''}</div><div class="board-heading-actions">${currentList?.sharing&&!currentList.deleted_at?`<button class="secondary" data-action="share-board" data-list-id="${currentList.id}">${icon('link')} Share</button>`:''}<button class="text-button" data-action="automations">${icon('bolt')}<span>Automations</span></button><a class="secondary export-button" href="./api/export" download>${icon('download')}<span>Export</span></a><button class="icon-button" data-action="board-menu" aria-label="Board menu">${icon('more')}</button></div></div><p class="board-description">${view==='trash'?'You can restore deleted boards, groups, items, subitems, and columns for 30 days.':view==='archived'?'Archived items are kept here until you restore them.':view==='completed'?'Everything you’ve completed, all in one place.':view==='today'?'Your items due today and overdue. Make room for what matters.':view==='upcoming'?'Keep an eye on what’s coming next.':currentList?'Plan, organize, and keep track of everything in one board.':'An overview of your boards. Every item, every step forward.'}</p></header>
     <nav class="view-tabs" aria-label="Board views">${[['table','board','Main Table'],['kanban','kanban','Kanban'],['calendar','calendar','Calendar']].map(([id,ic,label])=>`<button class="view-tab ${layout===id?'active':''}" data-layout="${id}" aria-pressed="${layout===id}">${icon(ic)}${label}</button>`).join('')}<span class="tab-spacer"></span><span class="board-private">${icon('lock')}${currentList?.role==='view'?'View only':currentList?.role==='edit'?'Edit':'Invite only'}</span></nav>
@@ -201,18 +201,33 @@ function revealAddedItem(task){
   if(collapsedGroups.has(key)||index>=limit){collapsedGroups.delete(key);groupLimits.set(key,Math.max(limit,index+1));renderTasks();}
   document.querySelector(`.item-row[data-id="${task.id}"]`)?.scrollIntoView({block:'nearest'});
 }
+function preferenceAccount() {return data.viewer_id?'id:'+data.viewer_id:auth.username;}
+function migrateAccountPreferences(username,id) {
+  const oldColumns='daybook-columns:'+username+':';
+  try {
+    for (const key of Object.keys(localStorage)) {
+      let next;
+      if (key.startsWith(oldColumns)) next='daybook-columns:id:'+id+':'+key.slice(oldColumns.length);
+      else if (key==='daybook-emoji-recent-'+username) next='daybook-emoji-recent-id:'+id;
+      else if (key==='daybook-emoji-tone-'+username) next='daybook-emoji-tone-id:'+id;
+      if (!next) continue;
+      if (localStorage.getItem(next)===null) localStorage.setItem(next,localStorage.getItem(key));
+      localStorage.removeItem(key);
+    }
+  } catch {}
+}
 function boardHiddenColumns(listId) {
   const defaults=listById(listId)?.hidden_defaults;
   if (!defaults) return hiddenColumns;
   try {
-    return new Set(JSON.parse(localStorage.getItem('daybook-columns:'+auth.username+':'+listId) || defaults));
+    return new Set(JSON.parse(localStorage.getItem('daybook-columns:'+preferenceAccount()+':'+listId) || defaults));
   } catch { return new Set(JSON.parse(defaults)); }
 }
 function setColumnVisibility(listId,key,visible) {
   const hidden=boardHiddenColumns(listId);
   if (visible) hidden.delete(key); else hidden.add(key);
   if (hidden===hiddenColumns) rememberPreferences();
-  else { try { localStorage.setItem('daybook-columns:'+auth.username+':'+listId,JSON.stringify([...hidden])); } catch {} }
+  else { try { localStorage.setItem('daybook-columns:'+preferenceAccount()+':'+listId,JSON.stringify([...hidden])); } catch {} }
 }
 function shownColumns(listId){const hidden=boardHiddenColumns(listId);return [...Object.keys(columns),...customColumnsFor(listId).map(column=>column.id)].filter(k=>!hidden.has(k));}
 function statusBar(tasks){return `<div class="status-summary" aria-label="${tasks.filter(t=>t.status==='done').length} of ${tasks.length} items done">${[...new Set(tasks.map(t=>t.status))].map(id=>{const matching=tasks.filter(t=>t.status===id),n=matching.length;return `<span style="width:${n/tasks.length*100}%;background:${statusColorFor(matching[0].list_id,id)}" title="${esc(statusLabelFor(matching[0].list_id,id))}: ${n}"></span>`;}).join('')}</div>`;}
@@ -241,8 +256,8 @@ function customColumnCell(t,key,disabled){
 }
 function reactionLabel(emoji){return customElements.get('daybook-emoji-picker')?.label(emoji)||data.reaction_choices?.[emoji]||emoji;}
 function reactionBadge({username,emoji}){
-  const label=username+' · '+reactionLabel(emoji);
-  return `<span class="reaction-badge" title="${esc(label)}" style="--person-color:${personColor(personIdentity(username))}"><span aria-hidden="true">${esc(emoji)}</span></span>`;
+  const label=displayName(username)+' · '+reactionLabel(emoji);
+  return `<span class="reaction-badge" title="${esc(label)}" style="--person-color:${personColor(personIdentity(username),profileOf(username))}"><span aria-hidden="true">${esc(emoji)}</span></span>`;
 }
 function reactionsOpen(task){
   return !task.deleted_at && !task.archived_at && !listById(task.list_id)?.deleted_at;
@@ -250,11 +265,11 @@ function reactionsOpen(task){
 function reactionCell(task){
   const reactions=task.reactions||[],canReact=reactionsOpen(task);
   if(!canReact && !reactions.length)return '';
-  const description=reactions.map(r=>r.username+' · '+reactionLabel(r.emoji)).join(', ');
+  const description=reactions.map(r=>displayName(r.username)+' · '+reactionLabel(r.emoji)).join(', ');
   return `<button type="button" class="reaction-cell" data-action="item-reactions" aria-haspopup="dialog" aria-label="Reactions for ${esc(task.title)}" aria-description="${esc(description)}">${reactions.map(reactionBadge).join('')}${canReact?'<span class="reaction-add" title="Choose a reaction">'+icon('react')+'</span>':''}</button>`;
 }
 function reactionMenu(task){
-  const picker=reactionsOpen(task)?`<daybook-emoji-picker data-account="${esc(auth.username)}"></daybook-emoji-picker>`:'';
+  const picker=reactionsOpen(task)?`<daybook-emoji-picker data-account="${esc(preferenceAccount())}"></daybook-emoji-picker>`:'';
   return `<div class="reaction-menu" data-id="${esc(task.id)}" tabindex="-1">${picker}<div class="reaction-details"></div></div>`;
 }
 function syncReactionMenu(){
@@ -269,7 +284,7 @@ function syncReactionMenu(){
     picker.dataset.selected=mine?.emoji||'';
     picker.selectReaction?.(mine?.emoji);
   }
-  const roster=reactions.map(r=>`<div class="reaction-author">${reactionBadge(r)}<span>${esc(r.username)}</span><span class="reaction-name">${esc(reactionLabel(r.emoji))}</span></div>`).join('');
+  const roster=reactions.map(r=>`<div class="reaction-author">${reactionBadge(r)}<span>${esc(displayName(r.username))}</span><span class="reaction-name">${esc(reactionLabel(r.emoji))}</span></div>`).join('');
   const details=menu.querySelector('.reaction-details');
   const html=(picker && mine?menuItem('remove-reaction','Remove my reaction','close'):'')+(roster?`<div class="menu-label">Reactions</div>${roster}`:'');
   if(details.innerHTML!==html)details.innerHTML=html;
@@ -412,7 +427,7 @@ function bindBoardInputs(){
 }
 function renderKanban(tasks){
   const labels=listById(view)?statusLabelsFor(view):Object.fromEntries([...new Set(tasks.map(t=>t.status))].map(id=>[id,statusLabelFor(tasks.find(t=>t.status===id)?.list_id,id)]));
-  $('#task-content').innerHTML=Object.entries(labels).map(([id,name])=>{const items=tasks.filter(t=>t.status===id);return `<section class="kanban-column" data-status="${id}" style="--status-color:${statusColorFor(listById(view)?.id||items[0]?.list_id,id)}"><h2><i></i>${esc(name)}<span>${items.length}</span></h2><div class="kanban-items">${items.slice(0,kanbanLimits.get(view+"|"+id)||100).map(t=>`<article class="kanban-card" data-id="${t.id}" draggable="${editableBoard(t.list_id)&&!t.deleted_at}"><div class="kanban-card-head"><span>${esc(listById(t.list_id)?.name)}</span><button class="icon-button" data-action="${t.deleted_at?'restore':t.archived_at?'restore-archive':'item-menu'}" aria-label="${t.deleted_at||t.archived_at?'Restore':'Options for'} ${esc(t.title)}">${icon(t.deleted_at||t.archived_at?'repeat':'more')}</button></div><button class="kanban-title" data-action="edit">${esc(t.title)}</button>${t.checklist.length?`<div class="kanban-progress">${icon('group')}${t.checklist.filter(c=>c.done).length} / ${t.checklist.length} subitems</div>`:''}<div class="kanban-card-footer"><button class="priority-pill priority-${t.priority}" data-action="priority-cell" ${(t.deleted_at||t.archived_at)?'disabled':''}>${priorityNames[t.priority]}</button><span>${t.due_date?icon('calendar')+esc(formatDate(t.due_date)):''}</span><button class="person-cell" data-action="person-cell" aria-label="Assign ${esc(t.title)}" aria-description="${esc(t.assignee||'Unassigned')}" ${(t.deleted_at||t.archived_at)?'disabled':''}>${personAvatar(t.assignee)}</button></div></article>`).join('')||'<div class="kanban-empty">No items</div>'}</div>${items.length>(kanbanLimits.get(view+"|"+id)||100)?`<button class="show-more-items" data-action="show-more-kanban" data-status="${id}">Show more (${items.length-(kanbanLimits.get(view+"|"+id)||100)} remaining)</button>`:""}${!isArchive()?`<button class="kanban-add" data-action="kanban-add" data-status="${id}">${icon('plus')}Add item</button>`:''}</section>`;}).join('');
+  $('#task-content').innerHTML=Object.entries(labels).map(([id,name])=>{const items=tasks.filter(t=>t.status===id);return `<section class="kanban-column" data-status="${id}" style="--status-color:${statusColorFor(listById(view)?.id||items[0]?.list_id,id)}"><h2><i></i>${esc(name)}<span>${items.length}</span></h2><div class="kanban-items">${items.slice(0,kanbanLimits.get(view+"|"+id)||100).map(t=>`<article class="kanban-card" data-id="${t.id}" draggable="${editableBoard(t.list_id)&&!t.deleted_at}"><div class="kanban-card-head"><span>${esc(listById(t.list_id)?.name)}</span><button class="icon-button" data-action="${t.deleted_at?'restore':t.archived_at?'restore-archive':'item-menu'}" aria-label="${t.deleted_at||t.archived_at?'Restore':'Options for'} ${esc(t.title)}">${icon(t.deleted_at||t.archived_at?'repeat':'more')}</button></div><button class="kanban-title" data-action="edit">${esc(t.title)}</button>${t.checklist.length?`<div class="kanban-progress">${icon('group')}${t.checklist.filter(c=>c.done).length} / ${t.checklist.length} subitems</div>`:''}<div class="kanban-card-footer"><button class="priority-pill priority-${t.priority}" data-action="priority-cell" ${(t.deleted_at||t.archived_at)?'disabled':''}>${priorityNames[t.priority]}</button><span>${t.due_date?icon('calendar')+esc(formatDate(t.due_date)):''}</span><button class="person-cell" data-action="person-cell" aria-label="Assign ${esc(t.title)}" aria-description="${esc(displayName(t.assignee)||'Unassigned')}" ${(t.deleted_at||t.archived_at)?'disabled':''}>${personAvatar(t.assignee)}</button></div></article>`).join('')||'<div class="kanban-empty">No items</div>'}</div>${items.length>(kanbanLimits.get(view+"|"+id)||100)?`<button class="show-more-items" data-action="show-more-kanban" data-status="${id}">Show more (${items.length-(kanbanLimits.get(view+"|"+id)||100)} remaining)</button>`:""}${!isArchive()?`<button class="kanban-add" data-action="kanban-add" data-status="${id}">${icon('plus')}Add item</button>`:''}</section>`;}).join('');
 }
 function renderCalendar(tasks){
   if(!calendarMonth)calendarMonth=data.today.slice(0,7);
@@ -471,20 +486,24 @@ function openParentPicker(kind){
 }
 function assigneeMenu(task,child=null){
   const names=listById(task.list_id)?.assignees||[];
-  const choices=[['','Unassigned'],...names.map(name=>[name,name])];
+  const labels=names.map(name=>displayName(name));
+  const choices=[['','Unassigned'],...names.map((name,index)=>{
+    const label=labels[index];
+    return [name,label!==name && labels.indexOf(label)!==labels.lastIndexOf(label)?label+' ('+name+')':label];
+  })];
   return '<div class="menu-label">Assign a person</div>'+choiceMenu(choices,(child||task).assignee,'set-person');
 }
-function syncAssigneePickers(previous){
+function syncAssigneePickers(previous,profilesChanged=false){
   const before=new Map(previous.map(board=>[board.id,board.assignees]));
   const lists=$('#assignee-lists');
   for(const board of data.lists){
     const old=before.get(board.id);before.delete(board.id);
-    if(sameValue(old,board.assignees))continue;
+    if(!profilesChanged && sameValue(old,board.assignees))continue;
     const id='assignees-'+board.id;
     let suggestions=document.getElementById(id);
     if(!board.assignees){suggestions?.remove();continue;}
     if(!suggestions){suggestions=document.createElement('datalist');suggestions.id=id;lists.append(suggestions);}
-    suggestions.innerHTML=board.assignees.map(name=>'<option value="'+esc(name)+'"></option>').join('');
+    suggestions.innerHTML=board.assignees.map(name=>'<option value="'+esc(name)+'" label="'+esc(displayName(name))+'"></option>').join('');
     if(popAnchor?.dataset?.action==='person-cell' && popTask?.list_id===board.id){
       const focused=document.activeElement?.dataset.value;
       const task=data.tasks.find(t=>t.id===popTask.id);
@@ -650,7 +669,7 @@ document.addEventListener('click',async event=>{
       const id=t.id,anchor=popAnchor;
       closePopover();anchor?.focus();
       await api('tasks/'+id+'/reaction','PATCH',{emoji:a==='remove-reaction'?null:b.dataset.emoji});
-      if(a==='set-reaction')customElements.get('daybook-emoji-picker')?.remember(auth.username,b.dataset.emoji);
+      if(a==='set-reaction')customElements.get('daybook-emoji-picker')?.remember(preferenceAccount(),b.dataset.emoji);
       await pollLive();
     }
     else if(a==='open-invitation')openInvitation(data.invitations.find(i=>i.id===b.dataset.invite));
@@ -800,7 +819,8 @@ document.addEventListener('click',async event=>{
     else if(a==='remove-subtask'){readChecklist();editChecklist.splice(Number(b.dataset.index),1);renderChecklist();}
     else if(a==='import'){closePopover();openImport();}
     else if(a==='confirm-import'&&pendingImport){b.disabled=true;const result=await api('import','POST',pendingImport);await refresh();small.close();notify(`${result.imported} items imported. ${result.skipped} duplicates skipped.`);}
-    else if(a==='account')showPopover(b,`<div class="account-menu">${personAvatar(auth.username,'regular')}<div><strong>${esc(auth.username)}</strong><small>Personal workspace</small></div></div><hr>`+menuItem('logout','Sign out','logout'));
+    else if(a==='account')showPopover(b,`<div class="account-menu">${personAvatar(auth.username,'regular')}<div><strong>${esc(displayName(auth.username))}</strong><small>Personal workspace</small></div></div><hr>`+menuItem('account-settings','Account settings','person')+menuItem('logout','Sign out','logout'));
+    else if(a==='account-settings')await openAccountSettings();
     else if(a==='logout'){await boardSave;await api('logout','POST',{});setBoardUrl(null);auth=null;view='all';selectedIds.clear();selectedSubitems.clear();data={lists:[],tasks:[],invitations:[]};closePopover();renderLogin();}
     else if(a==='help')infoDialog('Make yourself at home',`<p>Organize items into boards and groups. Click a name, status, date, priority, or person to edit it directly.</p><p>Open the conversation icon on an item for notes, subitems, and repeat schedules. In Kanban, drag cards between columns to change status.</p><div class="shortcut"><kbd>/</kbd>Search items</div><div class="shortcut"><kbd>N</kbd>Create an item</div><div class="shortcut"><kbd>Esc</kbd>Close a menu or panel</div>`);
     else if(a==='automations')openAutomations();
@@ -811,13 +831,13 @@ document.addEventListener('click',async event=>{
   }catch(e){b.disabled=false;if(small.open&&a==='confirm-import')$('.form-error',small).textContent=e.message;else handleError(e);}
 });
 document.addEventListener('contextmenu',event=>{
-  if(!auth||editor.open||small.open)return;
+  if(!auth||document.querySelector('dialog[open]'))return;
   const row=event.target.closest('.subitem-row,.item-row');if(!row)return;
   const task=data.tasks.find(t=>t.id===row.closest('[data-id]')?.dataset.id);if(!task||!editableBoard(task.list_id)||task.deleted_at||task.archived_at)return;
   event.preventDefault();popTask=task;popSubIndex=row.classList.contains('subitem-row')?Number(row.dataset.subindex):-1;
   showPopover({getBoundingClientRect:()=>({left:event.clientX,bottom:event.clientY})},popSubIndex>=0?subitemContextMenu():itemContextMenu());
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||!app.querySelector('.main')||$('#share-dialog').open||editor.open||small.open||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||!app.querySelector('.main')||document.querySelector('dialog[open]')||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
 window.addEventListener('resize',()=>{
   if(popAnchor?.isConnected && $('#popover daybook-emoji-picker'))positionPopover(popAnchor,$('#popover'));
   else closePopover();
