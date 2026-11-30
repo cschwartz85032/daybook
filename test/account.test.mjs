@@ -123,13 +123,15 @@ test('verified contacts follow the account across renames, pending offers, email
   assert.equal(store.get('SELECT user_id FROM board_members WHERE id=?',offer.id).user_id,id('member'));
   access('member').accept(offer.id);
   const task=store.insert({list_id:b.id,title:'Draft',assignee:'member',checklist:[{title:'Child',done:false,assignee:'member'}]});
-  store.addUpdate(task.id,{text_body:'Hello'},'member');
+  const update=store.addUpdate(task.id,{text_body:'Hello'},'member');
+  access('member').setReaction(task.id,'❤️',update.id);
   store.run('INSERT INTO item_reactions VALUES(?,?,?)',task.id,'member','❤️');
   assert.equal((await member('account/username','POST',{username:'new.member',current_password:'wrong'})).status,403);
   assert.equal((await member('account/username','POST',{username:'new.member',...confirm})).status,200);
   const updated=store.findTask(task.id);
   assert.equal(updated.assignee,'new.member');assert.equal(updated.checklist[0].assignee,'new.member');
   assert.equal(updated.reactions[0].username,'new.member');assert.equal(store.get('SELECT creator FROM item_updates').creator,'new.member');
+  assert.deepEqual(store.updateRows('WHERE id=?',update.id)[0].reactions,[{username:'new.member',emoji:'❤️'}]);
   assert.equal((await (await login(contact))('account')).status,200);
   const second=store.addList({name:'Invite by contact'});
   assert.equal((await owner('lists/'+second.id+'/members','POST',{contact,role:'view'})).status,201);
@@ -180,7 +182,8 @@ test('deletion requires explicit current board decisions and preserves transferr
   access('owner').accept(access('outside').invite(other.id,{username:'owner',role:'edit',sharing:true}).id);
   access('member').accept(access('owner').invite(other.id,{username:'member'}).id);
   const task=store.insert({list_id:shared.id,title:'Keep',assignee:'owner'});
-  store.addUpdate(task.id,{text_body:'Recorded work'},'owner');
+  const update=store.addUpdate(task.id,{text_body:'Recorded work'},'owner');
+  access('owner').setReaction(task.id,'❤️',update.id);
   store.run('INSERT INTO item_reactions VALUES(?,?,?)',task.id,'owner','❤️');
   const filename='local-00000000-0000-4000-8000-000000000001.png';
   const kept='local-00000000-0000-4000-8000-000000000002.png';
@@ -206,6 +209,7 @@ test('deletion requires explicit current board decisions and preserves transferr
   assert.ok(!store.get('SELECT 1 FROM lists WHERE id IN (?,?)',personal.id,disposed.id));
   assert.equal(store.findTask(task.id).assignee,'');assert.equal(store.findTask(task.id).reactions.length,0);
   assert.equal(store.get('SELECT creator FROM item_updates').creator,'Deleted member');
+  assert.deepEqual(store.updateRows('WHERE id=?',update.id)[0].reactions,[]);
   assert.equal(store.get('SELECT user_id FROM uploads WHERE filename=?',kept).user_id,successor);
   assert.ok(existsSync(join(dir,'upload-assets',kept)));assert.ok(!existsSync(join(dir,'upload-assets',filename)));
   assert.equal((await member('account')).status,200);assert.equal(store.all('PRAGMA foreign_key_check').length,0);
@@ -229,6 +233,6 @@ test('schema upgrade backfills only verified signup identities and keeps old inv
     assert.equal(upgraded.get('SELECT verified_at FROM account_contacts WHERE user_id=?',verified).verified_at,when);
     assert.equal(upgraded.get('SELECT count(*) AS n FROM account_contacts').n,1);
     assert.equal(upgraded.get('SELECT delivery_kind FROM board_members WHERE id=?',invite.id).delivery_kind,'email');
-    assert.equal(upgraded.get('PRAGMA user_version').user_version,23);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version,24);
   } finally {upgraded.db.close();}
 });

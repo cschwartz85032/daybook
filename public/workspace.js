@@ -244,7 +244,7 @@ function quantityTotal(tasks){const values=tasks.filter(t=>t.quantity.trim()!=='
 function subitemPanel(t,cols){
   if(!expandedItems.has(t.id))return '';
   const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'';
-  return `<tr class="subitem-panel-row" data-id="${t.id}"><td></td><td colspan="${cols.length+2}"><div class="subitem-panel"><table class="subitem-table"><thead><tr><th class="subitem-check"><input type="checkbox" data-select-all-subitems="${t.id}" aria-label="Select all items in Subitems" ${t.checklist.filter(c=>!c.archived_at).length&&t.checklist.filter(c=>!c.archived_at).every(c=>selectedSubitems.has(subitemSelectionKey(t,c)))?'checked':''} ${disabled}></th>${["subitem","person","status","date"].map(key=>`<th><button class="editable-column" data-action="edit-column-name" data-column="${key}" data-list-id="${t.list_id}">${esc(columnTitleFor(t.list_id,key))}</button>${key==='status'?`<button class="icon-button subitem-status-settings" data-action="edit-subitem-status-labels" data-list-id="${t.list_id}" aria-label="Edit subitem status labels and colors">${icon('more')}</button>`:''}</th>`).join('')}</tr></thead><tbody>${t.checklist.map((c,i)=>c.archived_at?'':`<tr class="subitem-row ${selectedSubitems.has(subitemSelectionKey(t,c))?'selected':''}" data-subindex="${i}"><td><input type="checkbox" data-subitem="${i}" aria-label="Select ${esc(c.title)}" ${selectedSubitems.has(subitemSelectionKey(t,c))?'checked':''} ${disabled}></td><td><div class="subitem-name-cell"><input class="subitem-title-input" data-subfield="title" value="${esc(c.title)}" maxlength="500" aria-label="Subitem name" ${disabled}>${c.external_data&&c.external_data!=='{}'?`<button class="icon-button" data-action="subitem-fields" aria-label="Monday fields for ${esc(c.title)}">${icon('info')}</button>`:''}${`<button class="icon-button subitem-updates-button ${updatesFor(subitemUpdateKey(c),t.list_id).length?'has-updates':''}" data-action="show-subitem-updates" aria-label="Open updates for ${esc(c.title)} (${updatesFor(subitemUpdateKey(c),t.list_id).length})">${icon('message')}${updatesFor(subitemUpdateKey(c),t.list_id).length?`<span>${updatesFor(subitemUpdateKey(c),t.list_id).length}</span>`:''}</button>`}${disabled?'':`<button class="icon-button row-more subitem-more" data-action="subitem-menu" data-child-id="${esc(c.id)}" aria-label="Options for ${esc(c.title)}">${icon('more')}</button>`}</div></td>${Object.values(itemFieldCells(t,c,disabled)).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>${disabled?'':`<tfoot><tr><td></td><td colspan="4"><form class="subitem-add" data-id="${t.id}"><span>+</span><input name="title" maxlength="500" placeholder="Add subitem" aria-label="Add subitem to ${esc(t.title)}" autocomplete="off" required><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr></tfoot>`}</table>${t.checklist.some(c=>c.archived_at)?`<button class="archived-subitems-button" data-action="show-archived-subitems">${t.checklist.filter(c=>c.archived_at).length} archived subitems</button>`:''} </div></td></tr>`;
+  return `<tr class="subitem-panel-row" data-id="${t.id}"><td></td><td colspan="${cols.length+2}"><div class="subitem-panel"><table class="subitem-table"><thead><tr><th class="subitem-check"><input type="checkbox" data-select-all-subitems="${t.id}" aria-label="Select all items in Subitems" ${t.checklist.filter(c=>!c.archived_at).length&&t.checklist.filter(c=>!c.archived_at).every(c=>selectedSubitems.has(subitemSelectionKey(t,c)))?'checked':''} ${disabled}></th>${["subitem","person","status","date"].map(key=>`<th><button class="editable-column" data-action="edit-column-name" data-column="${key}" data-list-id="${t.list_id}">${esc(columnTitleFor(t.list_id,key))}</button>${key==='status'?`<button class="icon-button subitem-status-settings" data-action="edit-subitem-status-labels" data-list-id="${t.list_id}" aria-label="Edit subitem status labels and colors">${icon('more')}</button>`:''}</th>`).join('')}<th scope="col" class="end-col" aria-label="Subitem actions"></th></tr></thead><tbody>${t.checklist.map((c,i)=>c.archived_at?'':`<tr class="subitem-row ${selectedSubitems.has(subitemSelectionKey(t,c))?'selected':''}" data-subindex="${i}"><td><input type="checkbox" data-subitem="${i}" aria-label="Select ${esc(c.title)}" ${selectedSubitems.has(subitemSelectionKey(t,c))?'checked':''} ${disabled}></td><td><div class="subitem-name-cell"><input class="subitem-title-input" data-subfield="title" value="${esc(c.title)}" maxlength="500" aria-label="Subitem name" ${disabled}>${c.external_data&&c.external_data!=='{}'?`<button class="icon-button" data-action="subitem-fields" aria-label="Monday fields for ${esc(c.title)}">${icon('info')}</button>`:''}${`<button class="icon-button subitem-updates-button ${updatesFor(subitemUpdateKey(c),t.list_id).length?'has-updates':''}" data-action="show-subitem-updates" aria-label="Open updates for ${esc(c.title)} (${updatesFor(subitemUpdateKey(c),t.list_id).length})">${icon('message')}${updatesFor(subitemUpdateKey(c),t.list_id).length?`<span>${updatesFor(subitemUpdateKey(c),t.list_id).length}</span>`:''}</button>`}</div></td>${Object.values(itemFieldCells(t,c,disabled)).map(cell=>`<td>${cell}</td>`).join('')}<td>${disabled?'':`<button class="icon-button row-more" data-action="subitem-menu" data-child-id="${esc(c.id)}" aria-label="Options for ${esc(c.title)}">${icon('more')}</button>`}</td></tr>`).join('')}</tbody>${disabled?'':`<tfoot><tr><td></td><td colspan="5"><form class="subitem-add" data-id="${t.id}"><span>+</span><input name="title" maxlength="500" placeholder="Add subitem" aria-label="Add subitem to ${esc(t.title)}" autocomplete="off" required><button type="submit" class="quiet-link">Add ${icon('arrow')}</button></form></td></tr></tfoot>`}</table>${t.checklist.some(c=>c.archived_at)?`<button class="archived-subitems-button" data-action="show-archived-subitems">${t.checklist.filter(c=>c.archived_at).length} archived subitems</button>`:''} </div></td></tr>`;
 }
 function customColumnCell(t,key,disabled){
   const column=customColumnsFor(t.list_id).find(c=>c.id===key);if(!column)return '';
@@ -259,27 +259,40 @@ function reactionBadge({username,emoji}){
   const label=displayName(username)+' · '+reactionLabel(emoji);
   return `<span class="reaction-badge" title="${esc(label)}" style="--person-color:${personColor(personIdentity(username),profileOf(username))}"><span aria-hidden="true">${esc(emoji)}</span></span>`;
 }
-function reactionsOpen(task){
-  return !task.deleted_at && !task.archived_at && !listById(task.list_id)?.deleted_at;
+function reactionsOpen(task,update){
+  if(task.deleted_at || task.archived_at || listById(task.list_id)?.deleted_at)return false;
+  if(!update || update.item_source_id===updateKeyFor(task))return true;
+  return task.checklist.some(child=>subitemUpdateKey(child)===update.item_source_id && !child.archived_at);
 }
-function reactionCell(task){
-  const reactions=task.reactions||[],canReact=reactionsOpen(task);
+function reactionCell(task,update){
+  const reactions=(update||task).reactions||[],canReact=reactionsOpen(task,update);
   if(!canReact && !reactions.length)return '';
   const description=reactions.map(r=>displayName(r.username)+' · '+reactionLabel(r.emoji)).join(', ');
-  return `<button type="button" class="reaction-cell" data-action="item-reactions" aria-haspopup="dialog" aria-label="Reactions for ${esc(task.title)}" aria-description="${esc(description)}">${reactions.map(reactionBadge).join('')}${canReact?'<span class="reaction-add" title="Choose a reaction">'+icon('react')+'</span>':''}</button>`;
+  const target=update?`data-action="update-reactions" data-update-id="${esc(update.id)}" data-id="${esc(task.id)}"`:'data-action="item-reactions"';
+  const label=update?'Reactions for update by '+displayName(update.creator):'Reactions for '+task.title;
+  return `<button type="button" class="reaction-cell" ${target} aria-haspopup="dialog" aria-label="${esc(label)}" aria-description="${esc(description)}">${reactions.map(reactionBadge).join('')}${canReact?'<span class="reaction-add" title="Choose a reaction">'+icon('react')+'</span>':''}</button>`;
 }
-function reactionMenu(task){
-  const picker=reactionsOpen(task)?`<daybook-emoji-picker data-account="${esc(preferenceAccount())}"></daybook-emoji-picker>`:'';
-  return `<div class="reaction-menu" data-id="${esc(task.id)}" tabindex="-1">${picker}<div class="reaction-details"></div></div>`;
+const updateReactionPicker=$('#update-reaction-picker');
+function reactionMenu(task,update){
+  const picker=reactionsOpen(task,update)?`<daybook-emoji-picker data-account="${esc(preferenceAccount())}"></daybook-emoji-picker>`:'';
+  return `<div class="reaction-menu" data-id="${esc(task.id)}" ${update?`data-update-id="${esc(update.id)}"`:''} tabindex="-1">${picker}<div class="reaction-details"></div><div class="update-error" role="alert"></div></div>`;
+}
+function updateReactionTrigger(menu){
+  return document.querySelector(`dialog[open] [data-live-task="${CSS.escape(menu.dataset.id)}"] [data-update-id="${CSS.escape(menu.dataset.updateId)}"]`);
+}
+function closeReactionMenu(surface){
+  if(surface===updateReactionPicker)surface.close();else closePopover();
 }
 function syncReactionMenu(){
-  const menu=$('#popover .reaction-menu');
+  const surface=updateReactionPicker.open?updateReactionPicker:$('#popover'),menu=$('.reaction-menu',surface);
   if(!menu)return;
-  const task=data.tasks.find(item=>item.id===menu.dataset.id);
-  if(!task || !customColumnsFor(task.list_id).some(c=>c.type==='reactions') || (!reactionsOpen(task) && !task.reactions?.length)){closePopover();return;}
+  const task=data.tasks.find(item=>item.id===menu.dataset.id),isUpdate=surface===updateReactionPicker;
+  const update=isUpdate && data.updates.find(row=>row.id===menu.dataset.updateId);
+  const anchor=isUpdate?updateReactionTrigger(menu):popAnchor;
+  if(!task || (isUpdate?(!update || !anchor):!customColumnsFor(task.list_id).some(c=>c.type==='reactions'))){closeReactionMenu(surface);return;}
   const picker=menu.querySelector('daybook-emoji-picker');
-  if(Boolean(picker)!==reactionsOpen(task)){closePopover();return;}
-  const reactions=task.reactions||[],mine=reactions.find(r=>r.username===auth.username);
+  const reactions=(update||task).reactions||[],mine=reactions.find(r=>r.username===auth.username);
+  if(Boolean(picker)!==reactionsOpen(task,update) || (!picker && !reactions.length)){closeReactionMenu(surface);return;}
   if(picker && picker.dataset.selected!==(mine?.emoji||'')){
     picker.dataset.selected=mine?.emoji||'';
     picker.selectReaction?.(mine?.emoji);
@@ -288,8 +301,22 @@ function syncReactionMenu(){
   const details=menu.querySelector('.reaction-details');
   const html=(picker && mine?menuItem('remove-reaction','Remove my reaction','close'):'')+(roster?`<div class="menu-label">Reactions</div>${roster}`:'');
   if(details.innerHTML!==html)details.innerHTML=html;
-  if(popAnchor?.isConnected)positionPopover(popAnchor,$('#popover'));
+  if(anchor?.isConnected)positionPopover(anchor,surface);
 }
+updateReactionPicker.addEventListener('close',()=>{
+  if(updateReactionPicker.open)return;
+  const menu=$('.reaction-menu',updateReactionPicker);
+  if(menu)updateReactionTrigger(menu)?.focus({preventScroll:true});
+  updateReactionPicker.replaceChildren();
+});
+updateReactionPicker.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && !event.isComposing){
+    event.preventDefault();event.stopPropagation();updateReactionPicker.close();
+  }
+});
+for(const dialog of [editor,small])dialog.addEventListener('close',()=>{
+  if(updateReactionPicker.open)syncReactionMenu();
+});
 function taskRow(t,cols) {
   const disabled=(!editableBoard(t.list_id)||t.deleted_at||t.archived_at)?'disabled':'';
   const canReorder=sort==='manual'&&layout==='table'&&groupBy==='group'&&!!listById(view)&&!isArchive()&&!search.trim()&&!statusFilter&&!priorityFilter&&!personFilter;
@@ -658,18 +685,39 @@ document.addEventListener('click',async event=>{
   const a=b.dataset.action,t=data.tasks.find(t=>t.id===b.closest('[data-id]')?.dataset.id);
   try {
     if(a==='share-board')await openSharing(listById(b.dataset.listId));
-    else if(a==='item-reactions'){
+    else if(a==='item-reactions' || a==='update-reactions'){
       if(popAnchor===b){closePopover();return;}
-      showPopover(b,reactionMenu(t));syncReactionMenu();
-      $('#popover').setAttribute('aria-label','Item reactions');
-      if(!reactionsOpen(t) || matchMedia('(pointer: coarse)').matches)$('#popover .reaction-menu').focus({preventScroll:true});
+      const update=a==='update-reactions' && data.updates.find(row=>row.id===b.dataset.updateId);
+      if(!t || (a==='update-reactions' && !update))return;
+      const surface=update?updateReactionPicker:$('#popover'),html=reactionMenu(t,update);
+      const focusMenu=!reactionsOpen(t,update) || matchMedia('(pointer: coarse)').matches;
+      if(update){
+        surface.innerHTML=html;
+        if(focusMenu)$('.reaction-menu',surface).autofocus=true;
+        surface.showModal();
+      }else{
+        showPopover(b,html);surface.setAttribute('aria-label','Item reactions');
+      }
+      syncReactionMenu();
+      if(focusMenu)$('.reaction-menu',surface).focus({preventScroll:true});
     }
     else if(a==='set-reaction' || a==='remove-reaction'){
-      if(!t)return;
-      const id=t.id,anchor=popAnchor;
-      closePopover();anchor?.focus();
-      await api('tasks/'+id+'/reaction','PATCH',{emoji:a==='remove-reaction'?null:b.dataset.emoji});
+      const menu=b.closest('.reaction-menu');
+      if(!t || !menu || menu.getAttribute('aria-busy')==='true')return;
+      const surface=menu.parentElement,updateId=menu.dataset.updateId;
+      const body={emoji:a==='remove-reaction'?null:b.dataset.emoji};
+      if(updateId)body.update_id=updateId;
+      menu.setAttribute('aria-busy','true');
+      try{await api('tasks/'+t.id+(updateId?'/updates/reaction':'/reaction'),'PATCH',body);}
+      catch(error){
+        if(error.status===401 || !menu.isConnected)throw error;
+        $('.update-error',menu).textContent=error.message;return;
+      }finally{menu.removeAttribute('aria-busy');}
       if(a==='set-reaction')customElements.get('daybook-emoji-picker')?.remember(preferenceAccount(),b.dataset.emoji);
+      if(menu.isConnected){
+        const anchor=updateId?updateReactionTrigger(menu):popAnchor;
+        closeReactionMenu(surface);anchor?.focus({preventScroll:true});
+      }
       await pollLive();
     }
     else if(a==='open-invitation')openInvitation(data.invitations.find(i=>i.id===b.dataset.invite));
@@ -839,6 +887,7 @@ document.addEventListener('contextmenu',event=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const trigger=popAnchor;closePopover();if(trigger?.dataset?.action==='item-reactions')trigger.focus();}if(!auth||!app.querySelector('.main')||document.querySelector('dialog[open]')||!$('#popover').hidden||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;if(e.key==='/'){e.preventDefault();$('#search')?.focus();}if(e.key==='n'){e.preventDefault();openEditor();}});
 window.addEventListener('resize',()=>{
+  if(updateReactionPicker.open){syncReactionMenu();return;}
   if(popAnchor?.isConnected && $('#popover daybook-emoji-picker'))positionPopover(popAnchor,$('#popover'));
   else closePopover();
 });

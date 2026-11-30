@@ -108,6 +108,49 @@ test('named board invitations, scoped data, delegated roles, and live revocation
 
   const privateTask = await (await owner('tasks','POST',{list_id:privateBoard.id,title:'Private task'})).json();
   const task = await (await editor('tasks','POST',{list_id:shared.id,title:'Shared task'})).json();
+  await t.test('each posted update has independent, live member reactions without a board column',async()=>{
+    const {store}=app;
+    const parent=store.insert({list_id:shared.id,title:'Discussion',checklist:[{id:'123',title:'Child',done:false}]});
+    const first=store.addUpdate(parent.id,{text_body:'First'},'owner');
+    const second=store.addUpdate(parent.id,{text_body:'Second'},'editor');
+    const child=store.addSubitemUpdate(parent.id,'123',{text_body:'Child note'},'owner');
+    const react=(actor,update,emoji,id=parent.id)=>actor('tasks/'+id+'/updates/reaction','PATCH',{update_id:update.id,emoji,username:'another member'});
+    const before=await (await viewer('data')).json();
+    assert.deepEqual((await Promise.all([react(owner,first,'❤️'),react(viewer,first,'❤️')])).map(r=>r.status),[200,200]);
+    const hearts=[{username:'owner',emoji:'❤️'},{username:'viewer',emoji:'❤️'}];
+    const change=await (await viewer('live/check?'+new URLSearchParams({since:before.live_cursor,scope:before.live_scope}))).json();
+    assert.deepEqual(change.updates.ids,[first.id]);assert.deepEqual(change.updates.rows[0].reactions,hearts);
+    assert.equal(change.tasks,undefined);
+    assert.equal((await react(viewer,first,'❤️')).status,200);
+    assert.equal((await react(editor,child,'🧑🏾‍🚀')).status,200);
+    assert.equal((await react(pending,first,'🎉')).status,404);
+    assert.equal((await react(owner,first,'💜',privateTask.id)).status,404);
+    assert.equal((await react(viewer,first,'💜',task.id)).status,404);
+    assert.equal((await react(viewer,{id:'missing'},'💜')).status,404);
+    assert.equal((await react(viewer,first,'arbitrary text')).status,400);
+    const backup=await (await owner('export')).json();
+    const restored=openStore(':memory:');
+    try{
+      restored.importData(backup);restored.importData(backup);
+      assert.deepEqual(restored.updateRows('WHERE id=?',first.id)[0].reactions,hearts);
+      assert.deepEqual(restored.updateRows('WHERE id=?',child.id)[0].reactions,[{username:'editor',emoji:'🧑🏾‍🚀'}]);
+      assert.deepEqual(restored.updateRows('WHERE id=?',second.id)[0].reactions,[]);
+    }finally{restored.db.close();}
+    assert.equal((await react(viewer,first,'👍')).status,200);
+    assert.equal((await react(owner,first,null)).status,200);
+    assert.deepEqual(store.updateRows('WHERE id=?',first.id)[0].reactions,[{username:'viewer',emoji:'👍'}]);
+    assert.deepEqual(store.findTask(parent.id).reactions,[]);
+    const archived=store.update(parent.id,{version:parent.version,checklist:parent.checklist.map(c=>({...c,archived_at:new Date().toISOString()}))});
+    assert.equal((await react(editor,child,null)).status,400);
+    const moved=store.update(parent.id,{version:archived.version,list_id:privateBoard.id});
+    assert.equal((await react(viewer,first,'🎉')).status,404);
+    assert.ok(!(await (await viewer('data')).json()).updates.some(u=>u.id===first.id));
+    store.update(parent.id,{version:moved.version,deleted:true});
+    assert.equal((await react(owner,first,'🎉')).status,400);
+    store.run('DELETE FROM item_updates WHERE id IN (?,?,?)',first.id,second.id,child.id);
+    assert.equal(store.get('SELECT COUNT(*) AS n FROM update_reactions').n,0);
+    store.run('DELETE FROM tasks WHERE id=?',parent.id);
+  });
   await t.test('members react independently without changing the item edit version',async()=>{
     const path='tasks/'+task.id+'/reaction';
     const reactionColumn={id:'col_reactions01',type:'reactions',name:'Reactions'};

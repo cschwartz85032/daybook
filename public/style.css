@@ -56,8 +56,9 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .item-updates-section h3{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:16px;font-weight:600}
 .item-updates-section h3 span{font-size:12px;font-weight:400;color:#676879}
 .update-card{padding:14px 16px;margin-bottom:10px;border:1px solid #dfe2eb;border-radius:8px;background:#fff}
-.update-meta{display:flex;align-items:center;justify-content:space-between;gap:15px;font-size:12px}
-.update-meta time{color:#8b8d9d}
+.update-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 15px;font-size:12px}
+.update-meta time{color:#676879;margin-left:auto;white-space:nowrap}
+.update-meta .update-author{min-width:0;overflow-wrap:anywhere}
 .update-card p{margin:10px 0 0;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .update-assets{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .update-assets a{display:inline-flex;align-items:center;gap:5px;max-width:100%;color:#0073ea;font-size:12px;text-decoration:none}
@@ -79,7 +80,7 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .update-error:not(:empty){padding-bottom:10px}
 .subitem-panel-row>td:first-child{border-left:1px solid var(--group-color)!important;position:relative}
 .subitem-panel-row>td:nth-child(2){overflow:visible}
-.subitem-panel{margin:0 10px 10px 0;border:0;overflow:visible}
+.subitem-panel{margin:0 0 10px;border:0;overflow:visible}
 .subitem-table th:first-child,.subitem-table td:first-child{border-left:5px solid var(--group-color)!important;position:relative}
 .subitem-table thead th:first-child{border-top-left-radius:0}
 .subitem-row td:first-child::before{content:"";position:absolute;left:-39px;top:-1px;width:34px;height:55%;border-bottom:1px solid var(--group-color);border-bottom-left-radius:5px;pointer-events:none}
@@ -272,6 +273,9 @@ dialog{border:0;border-radius:9px;box-shadow:0 15px 65px #0003;padding:0;color:i
 .reactions-col{width:150px}
 .reaction-cell{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px;width:100%;min-height:35px;padding:3px 6px}
 .reaction-cell:hover,.reaction-cell:focus-visible{background:#f5f6fa}
+.update-card .reaction-cell{width:fit-content;max-width:100%;min-height:30px;justify-content:flex-start;margin-top:7px;padding:2px;border-radius:5px}
+dialog.popover{inset:auto;margin:0;width:fit-content}
+dialog.popover::backdrop{background:transparent;backdrop-filter:none}
 .reaction-badge{position:relative;display:inline-grid;place-items:center;width:26px;height:25px;border:1px solid var(--line);border-radius:6px;background:white;font-size:16px;line-height:1;flex:none}
 .reaction-badge::after{content:"";position:absolute;width:8px;height:8px;right:-2px;bottom:-2px;border:1.5px solid white;border-radius:50%;background:var(--person-color)}
 .reaction-add{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:4px;color:var(--muted)}
@@ -303,7 +307,7 @@ daybook-emoji-picker{display:block;min-width:0}
 .reaction-author{display:flex;align-items:center;gap:8px;padding:5px 7px;font-size:13px;overflow-wrap:anywhere}
 .reaction-name{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 
-.subitem-name-cell .subitem-more{opacity:1}
+.subitem-table .subitem-row td:last-child{text-align:center}
 
 .signup-link{display:block;margin:20px auto 0;text-align:center;color:var(--blue)}
 .signup-methods{display:flex;background:#f5f6fa;border:1px solid var(--line);border-radius:6px;padding:3px;margin-bottom:22px}
