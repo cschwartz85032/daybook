@@ -22,10 +22,43 @@ test('public email and mobile signup lead to private boards with the previewed c
     await page.goto(app.publicUrl.href);await page.getByRole('link',{name:'Create an account'}).click();
     if(sms)await page.getByRole('button',{name:'Mobile number'}).click();
     await page.locator('[name=contact]').fill(sms?'6025550105':'test@example.test');
-    if(sms)await page.getByRole('checkbox',{name:/Text me/}).check();
+    const consent=page.getByRole('checkbox',{name:/Text me a Daybook verification code/});
+    if (sms) {
+      assert.equal(await consent.isChecked(),false);
+      assert.ok(await page.getByText(/Standard message and data rates may apply/).isVisible());
+      for (const [link,heading] of [['SMS terms','SMS verification terms'],['Privacy policy','SMS verification privacy policy']]) {
+        const opened=context.waitForEvent('page');
+        await page.getByRole('link',{name:link,exact:true}).click();
+        const policy=await opened;
+        await policy.getByRole('heading',{name:heading,exact:true}).waitFor();
+        await policy.close();
+      }
+      assert.equal(await consent.isChecked(),false);
+      await consent.check();
+    } else assert.equal(await consent.count(),0);
     await page.getByRole('button',{name:'Send verification code'}).click();
     await page.getByLabel('Verification code',{exact:true}).waitFor();
+    if (sms) {
+      await page.evaluate(()=>{
+        const pending=JSON.parse(sessionStorage.getItem('daybook-pending-signup'));
+        pending.sent-=61000;
+        sessionStorage.setItem('daybook-pending-signup',JSON.stringify(pending));
+      });
+      app.store.run('UPDATE signup_challenges SET created=created-61000');
+    }
     await page.reload();
+    if (sms) {
+      const resend=page.getByRole('button',{name:'Resend code'});
+      await consent.waitFor();
+      assert.equal(await consent.isChecked(),false);
+      assert.equal(await resend.isDisabled(),true);
+      assert.equal(await page.getByRole('link',{name:'Privacy policy'}).count(),1);
+      await consent.check();
+      await resend.click();
+      await page.getByText('A new code was sent.').waitFor();
+      assert.equal(await consent.isChecked(),false);
+      assert.deepEqual(app.store.all('SELECT action FROM signup_sms_consents ORDER BY id').map(r=>r.action),['request','resend']);
+    }
     await page.getByLabel('Verification code',{exact:true}).fill(sms?'017293':messages[0].body.match(/^\d{6}/)[0]);
     await page.getByLabel('Choose a password').fill('My new test password, 123');
     await page.getByRole('button',{name:'Create account',exact:true}).click();

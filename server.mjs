@@ -1,4 +1,5 @@
 import { publicSignup, createFirstBoard, firstBoardColumns } from './lib/signup.mjs';
+import { signupSmsNotice, verificationPolicyPage } from './lib/signup-consent.mjs';
 import { signupVerifier } from './lib/twilio/verify.mjs';
 import { boardAccess } from './lib/sharing.mjs';
 import { installLiveJournal,liveUpdates } from './lib/live.mjs';
@@ -61,6 +62,13 @@ export function createApp(options = {}) {
   const maxBody = 8 * 1024 * 1024;
   for(const file of ['signup.js','emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
     staticFiles.set('/'+file,{body:readFileSync(resolve(root,'public',file)),type:'text/javascript; charset=utf-8'});
+  }
+  staticFiles.set('/signup-sms-notice.js',{body:'const signupSmsNotice=Object.freeze('+JSON.stringify(signupSmsNotice)+');',type:'text/javascript; charset=utf-8'});
+  const supportFile=resolve(programDir,'verification-support.txt');
+  const supportEmail=existsSync(supportFile)?contactAddress(readFileSync(supportFile,'utf8').trim()):null;
+  for (const page of ['terms','privacy']) {
+    staticFiles.set('/'+signupSmsNotice[page],{type:'text/html; charset=utf-8',
+      body:verificationPolicyPage(page,operator,supportEmail?.kind==='email'?supportEmail.address:'')});
   }
   if (hasProgram) {
     for (const page of programPages) staticFiles.set('/sms/'+page,{body:readFileSync(resolve(programDir,page+'.html')),type:'text/html; charset=utf-8'});
