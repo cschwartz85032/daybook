@@ -33,11 +33,14 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   store.insert({list_id:board.id,title:'Open'});
   store.insert({list_id:board.id,title:'Contact',assignee:'(602) 555-0123'});
   store.insert({list_id:other.id,title:'Imported work',assignee:member});
-  store.addUpdate(item.id,{text_body:'A comment'},member);
+  const comment=store.addUpdate(item.id,{text_body:'A comment'},member);
+  const childComment=store.addSubitemUpdate(item.id,item.checklist[0].id,{text_body:'Child comment'},owner);
+  store.run('UPDATE item_updates SET created_at=? WHERE id=?','2026-11-30T01:45:00Z',comment.id);
   browser=await chromium.launch({channel:'chrome'});
   const site=app.publicUrl.href;
   async function openAs(username){
-    const page=await browser.newPage();
+    const page=await browser.newPage({timezoneId:username===owner?'America/Phoenix':'Europe/London'});
+    page.setDefaultTimeout(10000);
     const login=await page.request.post(site+'api/login',{headers:{Origin:app.publicUrl.origin},data:{username,password}});
     assert.ok(login.ok());
     await page.goto(site+'?board='+board.id,{waitUntil:'domcontentloaded'});
@@ -85,6 +88,13 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   await page.locator('#popover [data-action=set-status][data-value=doing]').click();
   await sub.getByRole('button',{name:'Status for Subitem: Working on it'}).waitFor();
   assert.equal(await sub.locator('.date-cell input[type=date]').count(),1);
+  const subMenu=sub.locator('td:last-child [data-action=subitem-menu]');
+  assert.equal(await sub.locator('.subitem-name-cell [data-action=subitem-menu]').count(),0);
+  const itemBox=await row.locator('[data-action=item-menu]').boundingBox(),subBox=await subMenu.boundingBox();
+  assert.ok(Math.abs((itemBox.x+itemBox.width/2)-(subBox.x+subBox.width/2))<3,'The subitem and item action buttons align');
+  await subMenu.focus();await page.keyboard.press('Enter');
+  await page.locator('#popover').getByRole('button',{name:'Rename',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
   assert.equal(store.findTask(item.id).assignee,member);
   assert.equal(store.findTask(item.id).status,'todo');
   await row.locator('[data-action=show-updates]').click();
@@ -108,6 +118,61 @@ test('person colors follow the identity across surfaces, boards and signed-in ac
   assert.equal(await color(viewer.locator('.appbar-right .avatar')),memberColor);
   assert.equal(await color(badge(viewer.locator('#task-content'),owner)),ownerColor);
   assert.equal(await viewer.locator('.item-row .person-cell:disabled').first().evaluate(el=>getComputedStyle(el).opacity),'1');
+  await t.test('updates and subitem updates show local times and live personal reactions inside their dialogs',async()=>{
+    await page.goto(site+'?board='+board.id,{waitUntil:'domcontentloaded'});
+    const trigger=(p,id)=>p.locator('dialog[open] [data-action=update-reactions][data-update-id="'+id+'"]');
+    const picker=p=>p.getByRole('dialog',{name:'Update reactions',exact:true});
+    const heart=(p,user)=>trigger(p,comment.id).locator('[title="'+user+' · Heart"]');
+    for(const p of [page,viewer]){
+      await p.locator('.item-row[data-id="'+item.id+'"] [data-action=show-updates]').click();
+      await trigger(p,comment.id).waitFor();
+    }
+    assert.match(await page.locator('.update-meta time').innerText(),/Nov 29, 2026.*6:45\s*PM/i);
+    assert.match(await viewer.locator('.update-meta time').innerText(),/Nov 30, 2026.*1:45\s*AM/i);
+    const notes=page.locator('#task-form [name=notes]'),draft=page.getByRole('textbox',{name:'Write an update'});
+    await notes.fill('Unsaved notes');await draft.fill('Unposted draft');
+    for(const p of [page,viewer]){
+      await trigger(p,comment.id).click();
+      await picker(p).getByRole('button',{name:'Heart',exact:true}).click();
+    }
+    for(const p of [page,viewer]){
+      await heart(p,member).waitFor();await heart(p,owner).waitFor();
+      const dot=chip=>chip.evaluate(el=>getComputedStyle(el,'::after').backgroundColor);
+      assert.equal(await dot(heart(p,member)),memberColor);
+      assert.equal(await dot(heart(p,owner)),ownerColor);
+    }
+    await trigger(page,comment.id).click();
+    const search=picker(page).getByRole('searchbox',{name:'Search emoji'});
+    await search.fill('astronaut');
+    await trigger(viewer,comment.id).click();
+    await picker(viewer).getByRole('button',{name:'Celebrate',exact:true}).click();
+    await picker(page).locator('.reaction-author [title="'+member+' · Celebrate"]').waitFor();
+    assert.equal(await search.inputValue(),'astronaut');
+    await page.keyboard.press('Escape');await picker(page).waitFor({state:'hidden'});
+    assert.equal(await notes.inputValue(),'Unsaved notes');assert.equal(await draft.inputValue(),'Unposted draft');
+    await trigger(page,comment.id).click();
+    await page.mouse.click(4,4);await picker(page).waitFor({state:'hidden'});
+    assert.ok(await page.locator('#editor').isVisible());
+    await trigger(page,comment.id).click();await picker(page).getByRole('button',{name:'Remove my reaction'}).click();
+    await heart(viewer,owner).waitFor({state:'detached'});
+    await viewer.reload({waitUntil:'domcontentloaded'});
+    const viewerRow=viewer.locator('.item-row[data-id="'+item.id+'"]');
+    await viewerRow.locator('[data-action=show-updates]').click();
+    await trigger(viewer,comment.id).locator('[title="'+member+' · Celebrate"]').waitFor();
+    await viewer.keyboard.press('Escape');await page.keyboard.press('Escape');
+    await viewer.setViewportSize({width:390,height:780});
+    const expand=viewerRow.locator('[data-action=expand-item]');
+    if(!await viewer.locator('.subitem-row').count())await expand.click();
+    await viewer.locator('.subitem-row [data-action=show-subitem-updates]').click();
+    await trigger(viewer,childComment.id).click();
+    const box=await picker(viewer).boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=390 && box.y>=0 && box.y+box.height<=780);
+    const childSearch=picker(viewer).getByRole('searchbox',{name:'Search emoji'});
+    await childSearch.fill('🧑🏾‍🚀');await childSearch.press('Enter');
+    await trigger(viewer,childComment.id).locator('.reaction-badge').waitFor();
+    assert.deepEqual(store.updateRows('WHERE id=?',childComment.id)[0].reactions,[{username:member,emoji:'🧑🏾‍🚀'}]);
+    await viewer.keyboard.press('Escape');await viewer.setViewportSize({width:1280,height:720});
+  });
   await t.test('two members can give one item separate hearts with their own avatar colors',async()=>{
     await page.goto(site+'?board='+board.id,{waitUntil:'domcontentloaded'});
     const cell=p=>p.locator('.item-row[data-id="'+item.id+'"] .reaction-cell');

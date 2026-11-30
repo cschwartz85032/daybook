@@ -310,8 +310,12 @@ function syncLiveDialogs(){
     }
     const key=section.dataset.liveChild||updateKeyFor(task),updates=updatesFor(key,task.list_id);
     $('.update-total',section).textContent=updates.length;
-    const list=$('.update-list',section),html=updateCards(key,task.list_id)||'<p class="hint">No updates yet.</p>';
-    if(list.innerHTML!==html)list.innerHTML=html;
+    const list=$('.update-list',section),html=updateCards(key,task)||'<p class="hint">No updates yet.</p>';
+    if(list.innerHTML!==html){
+      const focused=list.contains(document.activeElement) && document.activeElement.dataset.updateId;
+      list.innerHTML=html;
+      if(focused)list.querySelector(`[data-update-id="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+    }
   }
 }
 function syncEditor(task){

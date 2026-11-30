@@ -415,6 +415,10 @@ export function createApp(options = {}) {
       if (taskRoute) {
         const [,id,action] = taskRoute;
         if(action==='reaction' && method==='PATCH') {send(res,200,access.setReaction(id,input?.emoji));return;}
+        if(action==='updates/reaction' && method==='PATCH') {
+          if(typeof input?.update_id!=='string' || !input.update_id)throw new InputError('Choose an update.');
+          send(res,200,access.setReaction(id,input.emoji,input.update_id));return;
+        }
         const task = store.findTask(id);
         access.board(task?.list_id,'edit');
         if (method === 'PATCH' && !action) {
