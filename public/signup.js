@@ -27,6 +27,18 @@ function openSignup() {
   else showSignupContact();
 }
 
+function signupSmsPermission(action) {
+  const required=action==='request'?' required':'';
+  return `<div class="signup-sms-permission">
+    <label class="signup-consent"><input name="consent" type="checkbox"${required}><span>${esc(signupSmsNotice.text)}</span></label>
+    <div class="signup-policy-links"><a href="./${esc(signupSmsNotice.terms)}" target="_blank" rel="noopener">SMS terms</a>
+      <a href="./${esc(signupSmsNotice.privacy)}" target="_blank" rel="noopener">Privacy policy</a></div></div>`;
+}
+
+function signupTextRequest(form,action) {
+  return {sms_consent:form.elements.consent.checked,sms_notice_version:signupSmsNotice.version,sms_consent_action:action};
+}
+
 function showSignupContact(method='email',value='') {
   rememberSignup(null);
   const sms=method==='sms';
@@ -39,7 +51,7 @@ function showSignupContact(method='email',value='') {
       <button type="button" data-method="sms" aria-pressed="${sms}">Mobile number</button>
     </div>
     <label class="field">${sms?'Mobile number':'Email address'}<input name="contact" type="${sms?'tel':'email'}" autocomplete="${sms?'tel':'email'}" autocapitalize="none" spellcheck="false" maxlength="254" value="${esc(value)}" required></label>
-    ${sms?'<small>Include the country code for numbers outside the US or Canada.</small><label class="signup-consent"><input name="consent" type="checkbox" required><span>Text me a Daybook verification code. Message and data rates may apply.</span></label>':''}
+    ${sms?'<small>Include the country code for numbers outside the US or Canada.</small>'+signupSmsPermission('request'):''}
     <div class="form-error" role="alert"></div>
     <button type="submit" class="primary">Send verification code</button>
     <button type="button" class="quiet-link signup-link" data-signin>Back to sign in</button>
@@ -50,12 +62,12 @@ function showSignupContact(method='email',value='') {
   for (const b of form.querySelectorAll('[data-method]')) b.onclick=()=>{if(b.dataset.method!==method)showSignupContact(b.dataset.method);};
   form.onsubmit=async event=>{
     event.preventDefault();
-    const contact=form.elements.contact.value.trim(),sms_consent=Boolean(form.elements.consent?.checked);
+    const contact=form.elements.contact.value.trim();
     if (sms && contact.includes('@')) { $('.form-error',form).textContent='Enter a mobile number.'; return; }
     const submit=$('[type=submit]',form);
     submit.disabled=true;
     try {
-      const {challenge}=await api('signup/start','POST',{contact,sms_consent});
+      const {challenge}=await api('signup/start','POST',{contact,...(sms?signupTextRequest(form,'request'):{})});
       if (form.isConnected) showSignupCode({challenge,contact,method,sent:Date.now()});
     } catch(error) { $('.form-error',form).textContent=error.message; }
     finally { submit.disabled=false; }
@@ -64,6 +76,7 @@ function showSignupContact(method='email',value='') {
 
 function showSignupCode(pending) {
   rememberSignup(pending);
+  const sms=pending.method==='sms';
   const main=$('.login-main');
   main.innerHTML=`<form class="login-form" id="signup-code">
     <h2>${pending.method==='sms'?'Check your texts':'Check your email'}</h2>
@@ -73,34 +86,37 @@ function showSignupCode(pending) {
     <small id="signup-password-hint">Use at least 14 characters.</small>
     <div class="form-error" role="alert"></div>
     <button class="primary" type="submit">Create account</button>
+    ${sms?'<fieldset class="signup-resend"><legend>Request another text</legend>'+signupSmsPermission('resend'):''}
     <div class="signup-links"><button id="resend-code" type="button" class="quiet-link">Resend code</button><button id="change-contact" type="button" class="quiet-link">Change ${pending.method==='sms'?'number':'email'}</button></div>
-    <div role="status" class="hint" id="resend-status"></div>
+    <div role="status" class="hint" id="resend-status"></div>${sms?'</fieldset>':''}
     <button type="button" class="quiet-link signup-link" data-signin>Back to sign in</button>
   </form>`;
   const form=$('#signup-code'),submit=$('[type=submit]',form),resend=$('#resend-code'),errorBox=$('.form-error',form);
   form.elements.code.focus();
-  const waitForResend=()=>{
+  let timer;
+  function updateResend() {
+    clearTimeout(timer);
     const delay=Math.max(0,pending.sent+60000-Date.now());
-    resend.disabled=delay>0;
-    if (delay) {
-      $('#resend-status',form).textContent='You can request another code in a minute.';
-      setTimeout(()=>{if(form.isConnected){resend.disabled=false;$('#resend-status',form).textContent='';}},delay);
-    }
-  };
-  waitForResend();
+    resend.disabled=submit.disabled || delay>0 || (sms && !form.elements.consent.checked);
+    if (delay) timer=setTimeout(()=>{if (form.isConnected) { updateResend(); $('#resend-status',form).textContent=''; }},delay);
+  }
+  if (pending.sent+60000>Date.now()) $('#resend-status',form).textContent='You can request another code in a minute.';
+  if (sms) form.elements.consent.onchange=updateResend;
+  updateResend();
   $('[data-signin]',form).onclick=signupSignIn;
   $('#change-contact').onclick=()=>showSignupContact(pending.method,pending.contact);
   resend.onclick=async()=>{
     resend.disabled=true; submit.disabled=true;
     errorBox.textContent='';
     try {
-      const {challenge}=await api('signup/start','POST',{contact:pending.contact,sms_consent:pending.method==='sms'});
+      const {challenge}=await api('signup/start','POST',{contact:pending.contact,...(sms?signupTextRequest(form,'resend'):{})});
       if (!form.isConnected) return;
       pending={...pending,challenge,sent:Date.now()}; rememberSignup(pending);
-      form.elements.code.value=''; form.elements.code.focus(); waitForResend();
+      if (sms) form.elements.consent.checked=false;
+      form.elements.code.value=''; form.elements.code.focus();
       $('#resend-status',form).textContent='A new code was sent.';
-    } catch(error) { errorBox.textContent=error.message; resend.disabled=false; }
-    finally { submit.disabled=false; }
+    } catch(error) { errorBox.textContent=error.message; }
+    finally { submit.disabled=false; if (form.isConnected) updateResend(); }
   };
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -112,7 +128,7 @@ function showSignupCode(pending) {
     } catch(error) {
       errorBox.textContent=error.message;
       if (auth) { await init(); return; }
-      submit.disabled=false;waitForResend();
+      submit.disabled=false;updateResend();
     }
   };
 }

@@ -62,6 +62,8 @@ The account command creates the workspace owner account. Running it again change
 
 Select **Create an account** on the sign-in screen, or open the site with `?signup`. Use an email address or mobile number. Enter the six-digit verification code and choose a password of at least 14 characters. Codes expire after ten minutes. A new member can name a private board, preview its columns, or skip customization. Board invitations for the same contact stay available to accept after signup.
 
+SMS signup and each resend require a fresh opt-in. Daybook stores the normalized number, UTC timestamp, action, and exact disclosure and version in `signup_sms_consents` before requesting a text from Twilio. These records survive code expiration and account creation. Verification terms and privacy are available at `sms/verification-terms` and `sms/verification-privacy` under the site URL. To publish a support email alongside the HELP instructions, put the address on one line in `sms-program/verification-support.txt` beside the database and restart.
+
 Email codes use the same SES sender as invitation emails. For signup texts, configure a Twilio Verify service named Daybook with six-digit codes and set `DAYBOOK_TWILIO_VERIFY_SERVICE_SID`. The Verify client uses `DAYBOOK_TWILIO_ACCOUNT_SID` and `DAYBOOK_TWILIO_AUTH_TOKEN`, or dedicated `DAYBOOK_TWILIO_VERIFY_ACCOUNT_SID` and `DAYBOOK_TWILIO_VERIFY_AUTH_TOKEN` settings. Recreate the container after updating the environment.
 
 ## Share a board

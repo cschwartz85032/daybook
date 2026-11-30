@@ -10,6 +10,9 @@ import {boardAccess} from '../lib/sharing.mjs';
 import {digest} from '../lib/auth.mjs';
 import {signupVerifier} from '../lib/twilio/verify.mjs';
 
+import {signupSmsNotice} from '../lib/signup-consent.mjs';
+
+const smsOptIn={sms_consent:true,sms_consent_action:'request',sms_notice_version:signupSmsNotice.version};
 const password='A long private signup password';
 async function fixture(t,{owner=true}={}) {
   const dir=mkdtempSync(join(tmpdir(),'daybook-signup-')),dbPath=join(dir,'daybook.sqlite');
@@ -71,7 +74,7 @@ test('mobile signup requires consent and provider approval, retains isolation af
   const contact='(602) 555-0101';
   assert.equal((await call('signup/start',{contact})).status,400);
   assert.equal(phones.length,0);
-  const challenge=await start(contact,{sms_consent:true});
+  const challenge=await start(contact,smsOptIn);
   assert.deepEqual(phones,['+16025550101']);
   assert.equal((await verify(challenge,'987650')).status,400);
   const activation=await verify(challenge,'098765');assert.equal(activation.status,201);
@@ -80,6 +83,10 @@ test('mobile signup requires consent and provider approval, retains isolation af
   const result=await (await call('signup/first-board',{name:'Personal'},auth)).json();
   const reopened=openStore(dbPath);
   try {
+    const evidence=reopened.get('SELECT * FROM signup_sms_consents');
+    assert.equal(evidence.phone,'+16025550101');
+    assert.equal(evidence.action,'request');
+    assert.equal(evidence.notice_text,signupSmsNotice.text);
     assert.equal(reopened.get('SELECT * FROM workspace_owner'),undefined);
     assert.equal(reopened.get('SELECT COUNT(*) AS n FROM lists WHERE owner_id IS NOT NULL').n,1);
     assert.deepEqual(JSON.parse(reopened.get('SELECT custom_columns FROM lists WHERE id=?',result.list_id).custom_columns),[]);
@@ -126,7 +133,7 @@ test('provider failure and concurrent claims never create an unverified or dupli
   const {store,call,verifier,start,verify,emailCode}=await fixture(t);
   verifier.start=async()=>{throw new Error('unavailable');};
   const contact='+16025550199';
-  assert.equal((await call('signup/start',{contact,sms_consent:true})).status,503);
+  assert.equal((await call('signup/start',{contact,...smsOptIn})).status,503);
   assert.equal(store.get('SELECT id FROM users WHERE username=?',contact),undefined);
   const challenge=await start('once@example.test'), code=emailCode();
   const responses=await Promise.all([verify(challenge,code),verify(challenge,code)]);
@@ -145,4 +152,37 @@ test('a public board owner cannot obtain manual setup codes for another person',
   assert.equal((await call(members+'/'+invitation.id+'/setup-code',{},auth)).status,409);
   assert.equal(store.get('SELECT * FROM setup_codes WHERE invitation_id=?',invitation.id),undefined);
   assert.equal((await (await call('invitations/'+invitation.id+'/entry')).json()).public_signup,true);
+});
+
+test('SMS opt-in evidence precedes delivery and survives code expiry, resends and provider errors',async t=>{
+  const {store,call,verifier,phones,start}=await fixture(t);
+  const contact='+1 (416) 555-0100', phone='+14165550100';
+  const records=()=>store.all('SELECT * FROM signup_sms_consents ORDER BY id');
+  for(const [bad,status] of [[{sms_consent:false},400],[{sms_notice_version:'old'},409],[{sms_consent_action:'other'},400]]) {
+    assert.equal((await call('signup/start',{contact,...smsOptIn,...bad})).status,status);
+  }
+  await start('email-only@example.test');
+  assert.equal(records().length,0);
+  assert.deepEqual(phones,[]);
+  let attempted=0;
+  const before=Date.now();
+  verifier.start=async to=>{
+    const consent=records().at(-1);
+    assert.equal(consent.phone,to);
+    assert.equal(consent.notice_version,signupSmsNotice.version);
+    assert.equal(consent.notice_text,'Text me a Daybook verification code. Standard message and data rates may apply.');
+    assert.ok(consent.consented_at>=before && consent.consented_at<=Date.now());
+    attempted++;
+    if (attempted===2) throw new Error('Provider unavailable');
+    return 'mock-verification';
+  };
+  await start(contact,smsOptIn);
+  const resend={contact,...smsOptIn,sms_consent_action:'resend'};
+  assert.equal((await call('signup/start',resend)).status,429);
+  assert.equal(records().length,1);
+  store.run('UPDATE signup_challenges SET expires=0 WHERE contact=?',phone);
+  assert.equal((await call('signup/start',resend)).status,503);
+  assert.equal(attempted,2);
+  assert.equal(store.get('SELECT 1 FROM signup_challenges WHERE contact=?',phone),undefined);
+  assert.deepEqual(records().map(r=>[r.phone,r.action]),[[phone,'request'],[phone,'resend']]);
 });

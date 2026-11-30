@@ -336,3 +336,15 @@ daybook-emoji-picker{display:block;min-width:0}
 .preview-status{display:block;background:#c4c4c4;padding:4px 8px;color:#303138}
 .preview-placeholder{display:block;width:64px;height:6px;border-radius:4px;background:#dce1ec}
 @media(max-width:740px){.first-board-setup{display:block}.first-board-setup form{margin:auto}.preview-pane{padding:18px}.first-board-page>header{padding:16px}.login-page:has(#signup-code),.login-page:has(#signup-contact){height:auto;min-height:100dvh}}
+
+.signup-sms-permission{margin:16px 0}
+.signup-sms-permission .signup-consent{margin:0}
+.signup-policy-links{display:flex;gap:16px;margin:5px 0 0 24px;font-size:13px}
+.signup-policy-links a,.signup-policy a{color:var(--blue);text-underline-offset:2px}
+.signup-policy{min-height:100dvh;background:#f5f6fa;padding:clamp(12px,4vw,48px);overflow:auto}
+.signup-policy main{max-width:680px;margin:0 auto;background:white;border-radius:8px;padding:clamp(20px,5vw,42px);line-height:1.6}
+.signup-policy .brand{width:fit-content;text-decoration:none;color:inherit}
+.signup-policy h1{line-height:1.2;margin:32px 0 20px}
+.signup-policy h2{font-size:18px;margin:24px 0 0}
+.signup-policy footer{display:flex;flex-wrap:wrap;gap:16px;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+.signup-resend{min-width:0;border:0;border-top:1px solid var(--line);padding:4px 0 0;margin:22px 0 0}.signup-resend legend{padding-right:8px;font-weight:600}.signup-resend .signup-sms-permission{margin:8px 0}
