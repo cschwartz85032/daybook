@@ -1,4 +1,4 @@
-import {accountDetails,saveProfile,changeUsername,removeContact,avatarFor,deletionPlan,deleteAccount,drainAccountFiles} from './lib/account.mjs';
+import {accountDetails,saveAccountSettings,changeUsername,removeContact,avatarFor,deletionPlan,deleteAccount,drainAccountFiles} from './lib/account.mjs';
 import {loginAccount} from './lib/account-identity.mjs';
 import { publicSignup, createFirstBoard, firstBoardColumns } from './lib/signup.mjs';
 import { signupSmsNotice, verificationPolicyPage } from './lib/signup-consent.mjs';
@@ -270,7 +270,7 @@ export function createApp(options = {}) {
         if (!auth || req.headers['x-csrf-token']!==auth.csrf) throw new InputError('Please sign in again.',401);
       }
       if (path==='/api/account' && ['GET','PATCH'].includes(method)) {
-        send(res,200,method==='GET'?accountDetails(store,auth.user_id):saveProfile(store,auth.user_id,input));return;
+        send(res,200,method==='GET'?accountDetails(store,auth.user_id):saveAccountSettings(store,auth.user_id,input));return;
       }
       const avatar=path.match(/^\/api\/avatars\/([a-z0-9_-]+)\/([a-f0-9-]{36})$/i);
       if (method==='GET' && avatar) {
@@ -282,26 +282,24 @@ export function createApp(options = {}) {
       if (method==='POST' && path.startsWith('/api/account/')) {
         const action=path.slice('/api/account/'.length);
         const ip=String((process.env.TRUST_PROXY==='1' && req.headers['x-real-ip']) || req.socket.remoteAddress);
-        if (action==='contact/verify') await signup.finishContact(input,ip,auth);
-        else {
-          if (!['password','username','contact/start','contact/remove','delete'].includes(action)) throw new InputError('Not found.',404);
-          if (action==='password' && (typeof input.password!=='string' || input.password.length<14 || input.password.length>1024)) throw new InputError('Choose a password with 14–1024 characters.');
-          const replacement=await confirmPassword(auth,input.current_password,action==='password'?input.password:undefined);
-          if (action==='contact/start') {send(res,200,await signup.start(input,ip,auth));return;}
-          if (action==='contact/remove') removeContact(store,auth.user_id,input.kind);
-          if (action==='username') changeUsername(store,auth.user_id,input.username);
-          if (action==='password') store.transaction(()=>{
-            store.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',replacement.salt,replacement.hash,auth.user_id);
-            store.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',auth.user_id,auth.token_hash);
-            store.run('DELETE FROM signup_challenges WHERE account_id=?',auth.user_id);
-          });
-          if (action==='delete') {
-            deleteAccount(store,auth.user_id,input);
-            drainAccountFiles(store,removeAccountFile);
-            send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
-          }
+        if (action==='contact/verify') {send(res,200,await signup.finishContact(input,ip,auth));return;}
+        if (!['password','username','contact/start','contact/remove','delete'].includes(action)) throw new InputError('Not found.',404);
+        if (action==='password' && (typeof input.password!=='string' || input.password.length<14 || input.password.length>1024)) throw new InputError('Choose a password with 14–1024 characters.');
+        const replacement=await confirmPassword(auth,input.current_password,action==='password'?input.password:undefined);
+        if (action==='contact/start') {send(res,200,await signup.start(input,ip,auth));return;}
+        if (action==='delete') {
+          deleteAccount(store,auth.user_id,input);
+          drainAccountFiles(store,removeAccountFile);
+          send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
         }
-        send(res,200,accountDetails(store,auth.user_id));return;
+        if (action==='contact/remove') {send(res,200,removeContact(store,auth.user_id,input.kind,input.profile));return;}
+        if (action==='username') {send(res,200,changeUsername(store,auth.user_id,input.username,input.profile));return;}
+        const next=saveAccountSettings(store,auth.user_id,input.profile,()=>{
+          store.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',replacement.salt,replacement.hash,auth.user_id);
+          store.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',auth.user_id,auth.token_hash);
+          store.run('DELETE FROM signup_challenges WHERE account_id=?',auth.user_id);
+        });
+        send(res,200,next);return;
       }
       const assetMatch=path.match(/^\/api\/assets\/([0-9]+|local-[a-f0-9-]{36})\.([a-z0-9]{1,8})$/);
       if(assetMatch&&method==='GET'){
