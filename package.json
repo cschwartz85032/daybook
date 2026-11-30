@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check server.mjs && node --check lib/store.mjs && node --check lib/contact.mjs && node --check public/signup.js && node --check lib/signup-consent.mjs && node --check lib/signup.mjs && node --check lib/twilio/verify.mjs && node --check lib/enrollment.mjs && node --check lib/sharing.mjs && node --check lib/twilio/provider.mjs && node --check lib/twilio/provider-errors.mjs && node --check lib/invitation-sms.mjs && node --check lib/invitation-email.mjs && node --check lib/live.mjs && node --check public/live.js && node --check public/sharing.js && node --check public/app.js && node --check public/workspace.js",
+    "check": "node --check server.mjs && node --check lib/store.mjs && node --check lib/contact.mjs && node --check lib/account-schema.mjs && node --check lib/account-identity.mjs && node --check lib/account.mjs && node --check public/account.js && node --check public/signup.js && node --check lib/signup-consent.mjs && node --check lib/signup.mjs && node --check lib/twilio/verify.mjs && node --check lib/enrollment.mjs && node --check lib/sharing.mjs && node --check lib/twilio/provider.mjs && node --check lib/twilio/provider-errors.mjs && node --check lib/invitation-sms.mjs && node --check lib/invitation-email.mjs && node --check lib/live.mjs && node --check public/live.js && node --check public/sharing.js && node --check public/app.js && node --check public/workspace.js",
     "backup": "node scripts/backup.mjs",
     "account": "node scripts/account.mjs"
   },

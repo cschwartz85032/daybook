@@ -66,6 +66,14 @@ SMS signup and each resend require a fresh opt-in. Daybook stores the normalized
 
 Email codes use the same SES sender as invitation emails. For signup texts, configure a Twilio Verify service named Daybook with six-digit codes and set `DAYBOOK_TWILIO_VERIFY_SERVICE_SID`. The Verify client uses `DAYBOOK_TWILIO_ACCOUNT_SID` and `DAYBOOK_TWILIO_AUTH_TOKEN`, or dedicated `DAYBOOK_TWILIO_VERIFY_ACCOUNT_SID` and `DAYBOOK_TWILIO_VERIFY_AUTH_TOKEN` settings. Recreate the container after updating the environment.
 
+## Account settings
+
+Open your avatar in the top bar or the account menu at the bottom of the sidebar and select **Account settings**. **Profile** holds your display name, photo, and private mailing address. People on your boards see your name and photo on assignments and updates. Reactions show your name and person color. Your initials and existing person color appear wherever you have no photo.
+
+In **Sign-in & security**, you can change your username or password and manage your email address and mobile number. New contact details work for sign-in and invitations after you enter a six-digit code delivered by Amazon SES or Twilio Verify. If you replace the email address or number used as your username, your username changes with it. To remove that contact, choose a different username first. Changing your password signs out your other sessions.
+
+**Delete account** lists your personal boards and asks you to choose an active successor or explicitly delete each shared board you own, including boards in Trash. Personal boards are permanently deleted. A transferred board keeps its items, files, and members. If the new owner already has a board with the same name, a numeric suffix distinguishes it. Your assignments are cleared, your reactions are removed, and your comments on surviving boards appear under “Deleted member”. SMS consent records and existing backups follow their separate retention. If the installation owner deletes their account, run `npm run account` on the server to assign the role again.
+
 ## Share a board
 
 Open a board and select **Share**. Enter an email address or mobile number, choose **View** or **Edit**, and select **Invite**. Daybook creates a pending account for a new contact and reuses that account on subsequent invitations. Ten-digit mobile numbers default to +1. Include the country code for other numbers. Existing Daybook usernames also work.

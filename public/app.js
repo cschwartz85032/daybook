@@ -29,10 +29,17 @@ function personIdentity(label){
   if(!key.startsWith('+') && /^1\d{10}$/.test(digits))return '+'+digits;
   return key;
 }
-function personColor(key){
+let personProfiles=new Map();
+function profileOf(username){
+  const key=String(username||'').trim().normalize('NFC').toLowerCase();
+  return personProfiles.get(key) || personProfiles.get(personIdentity(key));
+}
+function displayName(username){return profileOf(username)?.name || username;}
+function personColor(key,profile=personProfiles.get(key)){
   // Hash the entire identity so the color is independent of initials, board and roster order.
   let hash=2166136261;
   for(const char of key)hash=Math.imul(hash^char.codePointAt(0),16777619)>>>0;
+  hash=profile?.color_hash??hash;
   const hue=hash%360+((hash>>>8)%100)/100;
   const lightness=45+((hash>>>16)%80)/10;
   return `oklch(${lightness}% 0.13 ${hue})`;
@@ -41,8 +48,10 @@ function personAvatar(name,size='small'){
   const label=String(name??'').trim();
   if(!label)return `<span class="avatar ${size} is-unassigned" aria-hidden="true" title="Unassigned">${icon('person')}</span>`;
   const key=personIdentity(label);
-  const content=isMobileContact(key)?icon('person'):esc(Array.from(label).slice(0,2).join('').toUpperCase());
-  return `<span class="avatar ${size}" style="--person-color:${personColor(key)}" aria-hidden="true" title="${esc(label)}">${content}</span>`;
+  const profile=profileOf(label),shown=profile?.name||label;
+  const content=!profile?.name && isMobileContact(key)?icon('person'):esc(Array.from(shown).slice(0,2).join('').toUpperCase());
+  const image=profile?.avatar?`<img src="./api/avatars/${encodeURIComponent(profile.id)}/${encodeURIComponent(profile.avatar)}" alt="">`:'';
+  return `<span class="avatar ${size}" style="--person-color:${personColor(key,profile)}" aria-hidden="true" title="${esc(shown)}">${content}${image}</span>`;
 }
 function syncEditorAvatar(){
   const field=$('[name=assignee]',editor);
@@ -86,7 +95,7 @@ async function api(path, method = 'GET', body, {keepalive=false}={}) {
   return result;
 }
 function handleError(e) {
-  if (e.status === 401) { auth = null; $('#share-dialog').close(); editor.close(); small.close(); renderLogin(); }
+  if (e.status === 401) { auth = null; renderLogin(); }
   notify(e.message === 'Failed to fetch' ? 'Connection lost. Your changes were not saved. Please try again.' : e.message);
 }
 async function refresh(renderPage=true,livePaint=false) {
@@ -121,7 +130,7 @@ function updatesFor(sourceId,boardId) {
   return (updateIndex.get(sourceId)||[]).filter(u=>u.list_id===boardId || (!u.list_id && data.workspace_owner));
 }
 function updateCards(sourceId,boardId) {
-  return updatesFor(sourceId,boardId).map(u => `<article class="update-card"><div class="update-meta"><strong class="update-author">${personAvatar(u.creator,'compact')}${esc(u.creator)}</strong><time datetime="${esc(u.created_at)}">${esc(new Intl.DateTimeFormat('en-US',{dateStyle:'medium'}).format(new Date(u.created_at)))}</time></div>${u.text_body ? `<p>${esc(u.text_body).replace(/\n/g,'<br>')}</p>` : ''}${u.assets?.length ? `<div class="update-assets">${u.assets.map(a => { const ext=String(a.file_extension||'').toLowerCase().replace(/^\./,''); const path=`./api/assets/${encodeURIComponent(a.id)}.${encodeURIComponent(ext)}`; return `<a href="${path}" target="_blank" rel="noopener" aria-label="Open ${esc(a.name)}">${/^(jpg|jpeg|png|gif|webp)$/.test(ext)?`<img src="${path}" alt="${esc(a.name)}" loading="lazy">`:`${icon('download')} ${esc(a.name)}`}</a>`; }).join('')}</div>` : ''}</article>`).join('');
+  return updatesFor(sourceId,boardId).map(u => `<article class="update-card"><div class="update-meta"><strong class="update-author">${personAvatar(u.creator,'compact')}${esc(displayName(u.creator))}</strong><time datetime="${esc(u.created_at)}">${esc(new Intl.DateTimeFormat('en-US',{dateStyle:'medium'}).format(new Date(u.created_at)))}</time></div>${u.text_body ? `<p>${esc(u.text_body).replace(/\n/g,'<br>')}</p>` : ''}${u.assets?.length ? `<div class="update-assets">${u.assets.map(a => { const ext=String(a.file_extension||'').toLowerCase().replace(/^\./,''); const path=`./api/assets/${encodeURIComponent(a.id)}.${encodeURIComponent(ext)}`; return `<a href="${path}" target="_blank" rel="noopener" aria-label="Open ${esc(a.name)}">${/^(jpg|jpeg|png|gif|webp)$/.test(ext)?`<img src="${path}" alt="${esc(a.name)}" loading="lazy">`:`${icon('download')} ${esc(a.name)}`}</a>`; }).join('')}</div>` : ''}</article>`).join('');
 }
 function renderUpdatesSection(task,key=updateKeyFor(task)) {
   const updates=updatesFor(key,task.list_id);

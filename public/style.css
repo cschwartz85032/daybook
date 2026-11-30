@@ -348,3 +348,37 @@ daybook-emoji-picker{display:block;min-width:0}
 .signup-policy h2{font-size:18px;margin:24px 0 0}
 .signup-policy footer{display:flex;flex-wrap:wrap;gap:16px;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
 .signup-resend{min-width:0;border:0;border-top:1px solid var(--line);padding:4px 0 0;margin:22px 0 0}.signup-resend legend{padding-right:8px;font-weight:600}.signup-resend .signup-sms-permission{margin:8px 0}
+
+.avatar{position:relative;overflow:hidden}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--person-color)}
+#account-dialog{width:560px;overflow:hidden}
+#account-dialog[open]{display:flex;flex-direction:column}
+#account-dialog .dialog-head{flex-shrink:0}
+.account-tabs{display:flex;gap:8px;border-bottom:1px solid var(--line,#d0d4e4);padding:0 24px}
+.account-tabs button{padding:10px 8px;border-bottom:3px solid transparent;color:var(--muted)}
+.account-tabs button[aria-current]{color:var(--text);border-color:var(--blue)}
+.account-tabs button:hover{background:var(--hover)}
+#account-dialog .account-body{overflow:auto;min-height:0;max-height:none}
+.account-body h3{font-size:15px;font-weight:600;margin:0 0 12px}
+.account-body p{line-height:1.5;margin:0 0 16px}
+.account-body .field{margin-bottom:14px;min-width:0}
+.account-body .account-hint{color:var(--muted);font-size:13px}
+.account-body .dialog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.account-actions,.account-photo-row{display:flex;align-items:center;gap:10px}
+.account-actions{justify-content:flex-end;border-top:1px solid var(--line,#d0d4e4);margin-top:12px;padding-top:16px}
+.account-photo-row{margin-bottom:18px;flex-wrap:wrap}
+.account-photo-row .profile-avatar{width:52px;height:52px;font-size:18px}
+.account-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line,#d0d4e4)}
+.account-setting:first-child{padding-top:0}.account-setting:last-child{border:0}
+.account-setting strong,.account-setting span{display:block;overflow-wrap:anywhere}
+.account-setting strong{font-weight:600}.account-setting span{color:var(--muted);font-size:13px}
+.account-setting span:not(:empty){margin-top:4px}.account-setting button{flex-shrink:0}
+.account-delete-button{background:#c4314b;color:#fff;border-radius:4px;padding:0 14px;min-height:34px}
+.account-delete-button:hover{background:#a6263e}
+.account-board-list{margin:12px 0 18px}.account-board-list summary{cursor:pointer;font-weight:600}.account-board-list ul{padding-inline-start:22px}
+#account-dialog [hidden]{display:none}
+@media(max-width:600px){
+  #account-dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - 12px);border-radius:12px 12px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  #account-dialog button,#account-dialog .field input,#account-dialog .field select{min-height:44px}
+  .account-tabs{padding:0 16px}.account-body .dialog-grid{grid-template-columns:1fr}
+}

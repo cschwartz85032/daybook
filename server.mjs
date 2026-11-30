@@ -1,3 +1,5 @@
+import {accountDetails,saveProfile,changeUsername,removeContact,avatarFor,deletionPlan,deleteAccount,drainAccountFiles} from './lib/account.mjs';
+import {loginAccount} from './lib/account-identity.mjs';
 import { publicSignup, createFirstBoard, firstBoardColumns } from './lib/signup.mjs';
 import { signupSmsNotice, verificationPolicyPage } from './lib/signup-consent.mjs';
 import { signupVerifier } from './lib/twilio/verify.mjs';
@@ -45,7 +47,9 @@ export function createApp(options = {}) {
   const assetRoot = existsSync(resolve(root, 'monday-assets')) ? resolve(root, 'monday-assets') : resolve(dirname(options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite')), 'monday-assets');
   const uploadRoot = resolve(dirname(options.dbPath || process.env.DB_PATH || resolve(root,'data/daybook.sqlite')), 'upload-assets');
   mkdirSync(uploadRoot,{recursive:true,mode:0o700});
+  const removeAccountFile=name=>unlinkSync(resolve(name.startsWith('local-')?uploadRoot:assetRoot,name));
   function purgeExpiredTrash() {
+    drainAccountFiles(store,removeAccountFile);
     const result=store.purgeExpiredTrash();
     for(const asset of result.assets){
       try{unlinkSync(resolve(asset.startsWith('local-')?uploadRoot:assetRoot,asset));}
@@ -60,7 +64,7 @@ export function createApp(options = {}) {
   const cookie = (value, maxAge) => `${cookieName}=${value}; Path=${base || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${publicUrl.protocol === 'https:' ? '; Secure' : ''}`;
   const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/sharing.js',['sharing.js','text/javascript; charset=utf-8']], ['/live.js',['live.js','text/javascript; charset=utf-8']], ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']], ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]].map(([url, [file, type]]) => [url, { body: readFileSync(resolve(root, 'public', file)), type }]));
   const maxBody = 8 * 1024 * 1024;
-  for(const file of ['signup.js','emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
+  for(const file of ['signup.js','account.js','emoji-picker.mjs','emoji.mjs','emoji-18.0.mjs']){
     staticFiles.set('/'+file,{body:readFileSync(resolve(root,'public',file)),type:'text/javascript; charset=utf-8'});
   }
   staticFiles.set('/signup-sms-notice.js',{body:'const signupSmsNotice=Object.freeze('+JSON.stringify(signupSmsNotice)+');',type:'text/javascript; charset=utf-8'});
@@ -142,6 +146,23 @@ export function createApp(options = {}) {
     return {csrf,headers:{'Set-Cookie':cookie(raw,30*86400)}};
   }
   const signup=publicSignup(store,{mailer,verifier,limit,newSession});
+  async function confirmPassword(auth,password,next) {
+    if (typeof password!=='string' || !password.length || password.length>1024) throw new InputError('Enter your current password.');
+    const key='account-password:'+auth.user_id;
+    limit(key,10);
+    if (activeLogins>=3) throw new InputError('Please try again shortly.',429);
+    const user=store.get('SELECT salt,password_hash FROM users WHERE id=?',auth.user_id);
+    activeLogins++;
+    try {
+      if (!await verifyPassword(password,user)) throw new InputError('Your current password is incorrect.',403);
+      const replacement=next===undefined?null:{salt:token()};
+      if (replacement) replacement.hash=await passwordHash(next,replacement.salt);
+      if (!store.get(`SELECT 1 FROM users u JOIN sessions s ON u.id=s.user_id WHERE u.id=? AND u.password_hash=? AND s.token_hash=? AND s.expires>?`,auth.user_id,user.password_hash,auth.token_hash,Date.now()))
+        throw new InputError('Please sign in again.',401);
+      store.run('DELETE FROM login_attempts WHERE key=?',key);
+      return replacement;
+    } finally { activeLogins--; }
+  }
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -222,17 +243,18 @@ export function createApp(options = {}) {
         const identity = contactAddress(data.username)?.address || data.username.toLowerCase();
         limit('user:' + digest(identity), 10);
         if (activeLogins >= 3) throw new InputError('Please try again shortly.', 429);
-        const user = store.get(`SELECT u.* FROM users u LEFT JOIN pending_accounts p ON p.user_id=u.id
-          WHERE p.user_id IS NULL AND u.username IN (?,?) ORDER BY u.username=? DESC LIMIT 1`,data.username,identity,data.username);
+        const candidate=loginAccount(store,data.username);
+        const user=candidate && !store.get('SELECT 1 FROM pending_accounts WHERE user_id=?',candidate.id)?candidate:null;
         let valid;
         activeLogins++;
         try { valid = await verifyPassword(data.password, user); } finally { activeLogins--; }
-        if (!valid) throw new InputError('The username or password is incorrect.', 401);
+        const current=valid && loginAccount(store,data.username);
+        if (!current || current.id!==user.id || current.password_hash!==user.password_hash) throw new InputError('The username or password is incorrect.', 401);
         store.run('DELETE FROM login_attempts WHERE reset_at<? OR key=?', Date.now(), 'user:' + digest(identity));
         const login=newSession(user.id);
-        send(res, 200, { username: user.username, csrf:login.csrf },login.headers); return;
+        send(res, 200, { username: current.username, csrf:login.csrf },login.headers); return;
       }
-      const auth = session(req);
+      let auth = session(req);
       if (!auth) throw new InputError('Please sign in.', 401);
       if (method !== 'GET' && req.headers['x-csrf-token'] !== auth.csrf) throw new InputError('Your session changed. Refresh and try again.', 403);
       const access = boardAccess(store, auth.user_id);
@@ -243,6 +265,44 @@ export function createApp(options = {}) {
       }
       // Finish reading request data before checking the current board membership.
       const input = method === 'GET' || path === '/api/logout' ? {} : await body(req);
+      if (method!=='GET') {
+        auth=session(req);
+        if (!auth || req.headers['x-csrf-token']!==auth.csrf) throw new InputError('Please sign in again.',401);
+      }
+      if (path==='/api/account' && ['GET','PATCH'].includes(method)) {
+        send(res,200,method==='GET'?accountDetails(store,auth.user_id):saveProfile(store,auth.user_id,input));return;
+      }
+      const avatar=path.match(/^\/api\/avatars\/([a-z0-9_-]+)\/([a-f0-9-]{36})$/i);
+      if (method==='GET' && avatar) {
+        const png=avatarFor(store,auth.user_id,avatar[1],avatar[2]);
+        if (!png) throw new InputError('Photo unavailable.',404);
+        res.writeHead(200,{'Content-Type':'image/png'});res.end(png);return;
+      }
+      if (path==='/api/account/deletion' && method==='GET') { send(res,200,deletionPlan(store,auth.user_id));return; }
+      if (method==='POST' && path.startsWith('/api/account/')) {
+        const action=path.slice('/api/account/'.length);
+        const ip=String((process.env.TRUST_PROXY==='1' && req.headers['x-real-ip']) || req.socket.remoteAddress);
+        if (action==='contact/verify') await signup.finishContact(input,ip,auth);
+        else {
+          if (!['password','username','contact/start','contact/remove','delete'].includes(action)) throw new InputError('Not found.',404);
+          if (action==='password' && (typeof input.password!=='string' || input.password.length<14 || input.password.length>1024)) throw new InputError('Choose a password with 14–1024 characters.');
+          const replacement=await confirmPassword(auth,input.current_password,action==='password'?input.password:undefined);
+          if (action==='contact/start') {send(res,200,await signup.start(input,ip,auth));return;}
+          if (action==='contact/remove') removeContact(store,auth.user_id,input.kind);
+          if (action==='username') changeUsername(store,auth.user_id,input.username);
+          if (action==='password') store.transaction(()=>{
+            store.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',replacement.salt,replacement.hash,auth.user_id);
+            store.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',auth.user_id,auth.token_hash);
+            store.run('DELETE FROM signup_challenges WHERE account_id=?',auth.user_id);
+          });
+          if (action==='delete') {
+            deleteAccount(store,auth.user_id,input);
+            drainAccountFiles(store,removeAccountFile);
+            send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
+          }
+        }
+        send(res,200,accountDetails(store,auth.user_id));return;
+      }
       const assetMatch=path.match(/^\/api\/assets\/([0-9]+|local-[a-f0-9-]{36})\.([a-z0-9]{1,8})$/);
       if(assetMatch&&method==='GET'){
         const local=assetMatch[1].startsWith('local-');
@@ -296,8 +356,8 @@ export function createApp(options = {}) {
         access.board(codeRoute[1],'owner');
         if (!allowManualSetup) throw new InputError('Send the invitation link so the recipient can verify their contact.',409);
         const pending=pendingInvitation(store,codeRoute[2]);
-        if (mailer && pending?.list_id===codeRoute[1] && contactAddress(pending.username)?.kind==='email') throw new InputError('Use Resend to email a setup code to this recipient.',409);
-        if (pending?.list_id===codeRoute[1] && mobileAccount(pending.username) &&
+        if (mailer && pending?.list_id===codeRoute[1] && contactAddress(pending.delivery_address)?.kind==='email') throw new InputError('Use Resend to email a setup code to this recipient.',409);
+        if (pending?.list_id===codeRoute[1] && mobileAccount(pending.delivery_address) &&
             (serverSmsOnly || (smsProvider && !texts.latest(pending.id)?.manual_setup))) throw new InputError('Use Daybook text delivery for this invitation.',409);
         send(res,200,issueSetupCode(store,codeRoute[1],codeRoute[2])); return;
       }
@@ -319,8 +379,8 @@ export function createApp(options = {}) {
         const [,id,member] = members;
         if (!member && method === 'GET') {
           const people=access.people(id).map(person=>{
-            if (mailer && person.state==='pending' && contactAddress(person.username)?.kind==='email') return {...person,email:emails.latest(person.id)};
-            if (person.state==='pending' && mobileAccount(person.username)) {
+            if (mailer && person.state==='pending' && person.delivery_kind==='email') return {...person,email:emails.latest(person.id)};
+            if (person.state==='pending' && person.delivery_kind==='sms') {
               const sms=texts.latest(person.id);
               if (sms || smsProvider) return {...person,sms:sms || {state:'unsent'}};
             }
@@ -332,14 +392,14 @@ export function createApp(options = {}) {
           if (mailer && !access.workspaceOwner && contactAddress(input.contact??input.username)?.kind==='email') limit('invite-email:'+auth.user_id,30,'Email invitation limit reached. Try again in 15 minutes.');
           const result=access.invite(id,input,Boolean(smsProvider));
           const pending=pendingInvitation(store,result.id);
-          if (mailer && contactAddress(pending?.username)?.kind==='email') result.email=await emails.send(id,result.id);
-          else if (smsProvider && mobileAccount(pending?.username)) {
+          if (mailer && contactAddress(pending?.delivery_address)?.kind==='email') result.email=await emails.send(id,result.id);
+          else if (smsProvider && mobileAccount(pending?.delivery_address)) {
             try { result.sms=await texts.send(id,result.id,auth,input.sms_consent); }
             catch (error) {
               if (error.status!==429) throw error;
               result.sms={state:'limited',reason:error.message};
             }
-          } else if (serverSmsOnly && mobileAccount(pending?.username)) result.sms={state:'unsent'};
+          } else if (serverSmsOnly && mobileAccount(pending?.delivery_address)) result.sms={state:'unsent'};
           else if (allowManualSetup && result.needs_setup && access.board(id).role==='owner') result.setup=issueSetupCode(store,id,result.id);
           send(res,201,result); return;
         }

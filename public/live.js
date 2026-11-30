@@ -15,7 +15,7 @@ function stopLive(){
   liveAccount=null;streamScope='';pendingBoardPaint=false;setLiveOffline(false);
 }
 function clearLiveSession(){
-  stopLive();
+  stopLive();personProfiles.clear();
   for(const d of document.querySelectorAll('dialog')){d.close();d.replaceChildren();}
   closePopover();data={tasks:[],lists:[],updates:[],invitations:[]};
   $('#assignee-lists').replaceChildren();
@@ -69,6 +69,9 @@ function startLive(){
 function installSnapshot(next,livePaint,renderPage){
   const previous=data,oldBoard=listById(view);
   data=next;rebuildUpdateIndex();
+  personProfiles=new Map((next.people||[]).map(p=>[p.username.normalize('NFC').toLowerCase(),p]));
+  if (auth && next.viewer_id && next.viewer_id!==previous.viewer_id) migrateAccountPreferences(auth.username,next.viewer_id);
+  if (auth && next.viewer_username) auth.username=next.viewer_username;
   const rights=new Map(data.lists.map(board=>[board.id,board]));
   const restricted=new Set(previous.lists.filter(board=>{
     const now=rights.get(board.id);
@@ -93,7 +96,7 @@ function installSnapshot(next,livePaint,renderPage){
     const item=data.tasks.find(t=>t.id===selected.id);if(item)openEditor(item);
   }
   syncLiveDialogs();
-  syncAssigneePickers(previous.lists);
+  syncAssigneePickers(previous.lists,!sameValue(previous.people,next.people));
   syncReactionMenu();
   if(renderPage && app.querySelector('.main')){
     if(livePaint && (!restricted.size || (oldBoard && !restricted.has(oldBoard.id))))paintLiveBoard();else render();
