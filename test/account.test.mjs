@@ -14,9 +14,12 @@ const password='A test account password',confirm={current_password:password};
 async function fixture(t) {
   const dir=mkdtempSync(join(tmpdir(),'daybook-account-')),dbPath=join(dir,'data.sqlite');
   for(const name of ['owner','member','outside']) await setAccount(dbPath,name,password,{member:name!=='owner'});
-  const mail=[],sms=[];
+  const mail=[],sms=[],approvedSms=new Set();
   const app=createApp({dbPath,publicUrl:'http://127.0.0.1',smsProvider:null,mailer:{async send(m){mail.push(m);}},
-    verifier:{async start(address){sms.push(address);return 'test-check';},async check(sid,code){return sid==='test-check' && code==='012345';}}});
+    verifier:{async start(address){sms.push(address);return 'test-check-'+sms.length;},async check(sid,code){
+      if (approvedSms.has(sid) || code!=='012345') return false;
+      approvedSms.add(sid);return true;
+    }}});
   const {store,server}=app;
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const origin=app.publicUrl.origin,base='http://127.0.0.1:'+server.address().port+'/api/';
@@ -57,6 +60,55 @@ test('profile, address and photo have distinct scopes, optimistic saves and live
   assert.equal((await member(avatar)).status,404);
   assert.equal((await owner('account','PATCH',{...info,version:1,avatar:null})).status,200);
   assert.equal((await owner(avatar)).status,404);
+});
+
+test('a settings save commits profile and sign-in edits together and rolls both back on failure',async t=>{
+  const {owner,member,login,mail}=await fixture(t);
+  const otherSession=await login('member');
+  const profile={version:0,name:'Casey',address:{city:'Phoenix'}};
+  const rename=(username,profile)=>member('account/username','POST',{...confirm,username,profile});
+  const details=async()=>(await member('account')).json();
+  assert.equal((await rename('owner',profile)).status,409);
+  assert.equal((await details()).version,0);
+  const renamed=await (await rename('casey',profile)).json();
+  assert.deepEqual([renamed.username,renamed.name,renamed.address.city,renamed.version],['casey','Casey','Phoenix',1]);
+
+  const nextPassword='Another valid test password';
+  const changePassword=version=>member('account/password','POST',{...confirm,password:nextPassword,profile:{...profile,version,name:'Casey Reed'}});
+  assert.equal((await changePassword(0)).status,409);
+  assert.equal((await otherSession('account')).status,200);
+  assert.equal((await changePassword(1)).status,200);
+  assert.equal((await otherSession('account')).status,401);
+  assert.equal((await details()).name,'Casey Reed');
+
+  const contact='casey@example.test',next={...profile,version:2,name:'Casey R.'};
+  const start=await member('account/contact/start','POST',{contact,current_password:nextPassword,profile:next});
+  const {challenge}=await start.json(),code=mail.at(-1).body.match(/^\d{6}/)[0];
+  assert.equal((await details()).version,2);
+  const verify=(code,profile)=>member('account/contact/verify','POST',{challenge,code,profile});
+  assert.equal((await verify(code==='000000'?'000001':'000000',next)).status,400);
+  assert.equal((await verify(code,profile)).status,409);
+  assert.equal((await details()).contacts.length,0);
+  const verified=await (await verify(code,next)).json();
+  assert.deepEqual([verified.contacts[0].address,verified.name,verified.version],[contact,'Casey R.',3]);
+  const remove=version=>member('account/contact/remove','POST',{kind:'email',current_password:nextPassword,profile:{...next,version,address:{}}});
+  assert.equal((await remove(2)).status,409);
+  assert.equal((await details()).contacts[0].address,contact);
+  const removed=await (await remove(3)).json();
+  assert.deepEqual([removed.contacts,removed.address,removed.version],[[],{},4]);
+  assert.equal((await (await owner('account')).json()).version,0);
+
+  const phone='+16025550119',sms=await member('account/contact/start','POST',{contact:phone,current_password:nextPassword,
+    sms_consent:true,sms_consent_action:'request',sms_notice_version:signupSmsNotice.version});
+  const textChallenge=(await sms.json()).challenge;
+  const retry=(actor,code,version)=>actor('account/contact/verify','POST',{challenge:textChallenge,code,profile:{...next,version}});
+  assert.equal((await retry(member,'012345',3)).status,409);
+  assert.equal((await retry(await login('casey',nextPassword),'012345',4)).status,400);
+  assert.equal((await retry(member,'012346',4)).status,400);
+  assert.equal((await details()).contacts.length,0);
+  const textVerified=await (await retry(member,'012345',4)).json();
+  assert.deepEqual([textVerified.contacts[0].address,textVerified.version],[phone,5]);
+  assert.equal((await retry(member,'012345',5)).status,400);
 });
 
 test('verified contacts follow the account across renames, pending offers, email delivery and password changes',async t=>{
